@@ -10,6 +10,7 @@ function avisosEquipa() {
     const horas = (Date.now() - Date.parse(mais)) / 3600000;
     if (horas > 12) out.push(h('div', {class: 'banner'}, h('span', {class: 'spacer'}, `Tens ${pend.length} registo(s) por enviar desde ${quando(mais)}.`), btn('btn sm', 'Enviar', () => go('enviar'))));
   }
+  const esp = avisoEspaco(); if (esp) out.push(esp);
   if (precisaLembrarCopia()) out.push(h('div', {class: 'banner'}, h('span', {class: 'spacer'}, 'Guarda uma cópia de segurança (fica nas Transferências).'), btn('btn sm', 'Guardar', () => { guardarCopia(); render(); })));
   return out;
 }

@@ -62,7 +62,7 @@ main.enter>*{animation:rise .22s ease both}
 .kpi{background:var(--sf);border:1px solid var(--ln);border-radius:14px;padding:12px 14px}
 .kpi b{display:block;font-size:24px;line-height:1.15}.kpi span{color:var(--mu);font-size:13px}
 .sec{color:var(--mu);font-size:13px;font-weight:650;margin:18px 2px 8px}
-.stack{display:grid;gap:8px}
+.stack{display:grid;gap:8px;align-content:start}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .spacer{flex:1}
 .empty{color:var(--mu);text-align:center;padding:30px 10px;border:1px dashed var(--ln);border-radius:var(--r)}

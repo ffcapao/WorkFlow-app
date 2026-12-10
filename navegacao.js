@@ -198,7 +198,7 @@ function receberPlano(f) {
 }
 
 /* ---------- arranque ---------- */
-carregarDB().then(() => { render(true); return iniciarCopiaAuto(); }).then(() => render());
+carregarDB().then(() => { render(true); return Promise.all([iniciarCopiaAuto(), medirEspaco()]); }).then(() => render());
 pedirArmazenamentoPersistente();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 setInterval(() => { if (document.querySelector('[data-cron]')) document.querySelectorAll('[data-cron]').forEach(el => { el.textContent = cronTexto(el.dataset.cron); }); }, 1000);

@@ -13,7 +13,7 @@ const DB_CHAVE = 'wf.db';
 //   ambos:  vistas (ids de notas já vistas), ultimaCopia}
 function dbVazia() { return {v: 1, modo: null, vistas: [], ultimaCopia: null}; }
 let DB = dbVazia();
-const ARMAZ = {idb: false, fila: Promise.resolve()};
+const ARMAZ = {idb: false, fila: Promise.resolve(), uso: 0};   // uso = fração do espaço do navegador já ocupada (0 a 1)
 async function carregarDB() {
   let texto = null;
   try {
@@ -35,10 +35,9 @@ function gravarDB() {
   const texto = JSON.stringify(DB);
   if (!ARMAZ.idb) {
     try { localStorage.setItem(DB_CHAVE, texto); return true; }
-    catch (e) { toast('Não foi possível guardar: o armazenamento está cheio. Guarde uma cópia de segurança já.'); return false; }
+    catch (e) { toast(MSG_CHEIO()); return false; }
   }
-  ARMAZ.fila = ARMAZ.fila.then(() => idbSet('db', texto)).then(ok => { if (!ok) toast('Não foi possível guardar neste dispositivo. Guarde uma cópia de segurança já.'); })
-    .catch(() => toast('Não foi possível guardar neste dispositivo. Guarde uma cópia de segurança já.'));
+  ARMAZ.fila = ARMAZ.fila.then(() => idbSet('db', texto)).then(ok => { if (!ok) toast(MSG_CHEIO()); }).catch(() => toast(MSG_CHEIO()));
   return true;
 }
 let _planoVistoCache = null;
@@ -48,8 +47,25 @@ function salvar() {
   if (ok) agendarCopiaAuto();
   return ok;
 }
+const MSG_CHEIO = () => 'Não foi possível guardar: o espaço deste dispositivo está cheio. Guarde uma cópia de segurança já' +
+  (DB.modo === 'chefe' ? ' e arquive IPOs antigas (Cópias e Excel).' : ' e fale com o chefe.');
 async function espacoUsado() {
   try { const e = await navigator.storage.estimate(); return {usado: e.usage || 0, total: e.quota || 0}; } catch (e) { return null; }
+}
+// mede o espaço ocupado (ao arrancar e depois de arquivar); devolve a fração
+async function medirEspaco() {
+  const e = await espacoUsado();
+  ARMAZ.uso = e && e.total ? e.usado / e.total : 0;
+  return ARMAZ.uso;
+}
+// aviso quando o espaço passa dos 80%
+function avisoEspaco() {
+  if (ARMAZ.uso < 0.8) return null;
+  const pct = Math.round(ARMAZ.uso * 100);
+  if (DB.modo === 'chefe') return h('div', {class: 'banner', 'data-aviso': 'espaco'}, h('span', {class: 'spacer'}, `O espaço para os dados está quase cheio (${pct}%). Arquive as IPOs fechadas antigas.`),
+    btn('btn sm', 'Arquivar', () => go('dados')));
+  return h('div', {class: 'banner', 'data-aviso': 'espaco'}, h('span', {class: 'spacer'}, `O espaço da app neste telemóvel está quase cheio (${pct}%). Guarda uma cópia e avisa o chefe.`),
+    btn('btn sm', 'Guardar', () => { guardarCopia(); render(); }));
 }
 // o plano que este dispositivo mostra
 function planoAtual() {

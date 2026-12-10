@@ -12,9 +12,10 @@ function exportarExcel() {
   toast('Excel exportado (nas Transferências).');
 }
 function avisoCopia() {
-  if (!precisaLembrarCopia()) return null;
-  return h('div', {class: 'banner'}, h('span', {class: 'spacer'}, DB.ultimaCopia ? `A última cópia de segurança foi ${quando(DB.ultimaCopia)}.` : 'Ainda não há nenhuma cópia de segurança.'),
-    btn('btn sm', 'Guardar cópia', () => { guardarCopia(); render(); }));
+  const esp = avisoEspaco();
+  if (!precisaLembrarCopia()) return esp;
+  return [esp, h('div', {class: 'banner'}, h('span', {class: 'spacer'}, DB.ultimaCopia ? `A última cópia de segurança foi ${quando(DB.ultimaCopia)}.` : 'Ainda não há nenhuma cópia de segurança.'),
+    btn('btn sm', 'Guardar cópia', () => { guardarCopia(); render(); }))];
 }
 
 /* ---------- Painel ---------- */
@@ -497,6 +498,38 @@ function linhaEspaco() {
   espacoUsado().then(e => { if (e && e.total) el.textContent += ` Espaço usado: ${(e.usado / 1048576).toFixed(1).replace('.', ',')} MB de ${fmt(Math.round(e.total / 1048576))} MB disponíveis.`; });
   return el;
 }
+/* ---------- Arquivar IPOs antigas ---------- */
+// data por defeito: 3 meses atrás
+function dataArquivoPadrao() { const d = new Date(); d.setMonth(d.getMonth() - 3); return d.toISOString().slice(0, 10); }
+function cartaoArquivo() {
+  if (!UI.arqData) UI.arqData = dataArquivoPadrao();
+  const conta = h('div', {class: 'sub', 'data-arquivo': 'conta'});
+  const atualizar = () => { const n = paraArquivar(DB.plano, UI.arqData).length; conta.textContent = n ? `${n} IPO(s) fechada(s) antes desta data.` : 'Nenhuma IPO fechada antes desta data.'; };
+  const data = h('input', {class: 'in', type: 'date', value: UI.arqData, 'aria-label': 'Fechadas antes de', style: 'width:auto', oninput: e => { UI.arqData = e.target.value; atualizar(); }});
+  atualizar();
+  return h('div', {class: 'card stack'}, h('b', {style: 'font-size:16px'}, 'Arquivar IPOs antigas'),
+    h('div', {class: 'sub'}, 'Tira da app as IPOs fechadas há muito tempo, para não encher o espaço. Antes, guarda-as num Excel e num ficheiro de arquivo. A Produção (Painel) continua a contá-las.'),
+    h('label', {class: 'row'}, h('span', null, 'Fechadas antes de'), data), conta,
+    btn('btn g', [svg(ICON.save, 16), 'Arquivar…'], arquivarUI, {'data-acao': 'arquivar'}));
+}
+async function arquivarUI() {
+  const ate = UI.arqData, p = DB.plano;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ate || '')) { toast('Escolha uma data.'); return; }
+  const lista = paraArquivar(p, ate);
+  if (!lista.length) { toast('Não há IPOs fechadas antes dessa data.'); return; }
+  const dt = ate.split('-').reverse().join('/');
+  if (!await ask({title: `Arquivar ${lista.length} IPO(s)?`, text: `As IPOs fechadas antes de ${dt} vão ser guardadas num Excel e num ficheiro de arquivo (nas Transferências) e depois saem da app. As abertas e as fechadas mais recentes ficam.`, ok: 'Continuar'})) return;
+  if (!await pedirPin('Confirme com o seu PIN', async pin => { const c = chefeAtual(); return !!c && await hashPin(pin, c.sal) === c.pinHash; })) return;
+  // 1) guardar primeiro: Excel só com estas IPOs (e o histórico delas) + cópia completa de tudo como está agora
+  const ids = new Set(lista.map(x => x.id));
+  const sub = Object.assign({}, p, {pedidos: lista, hist: p.hist.filter(x => x.alvo && ids.has(x.alvo.pedido))});
+  descarregar(`workflow_arquivo_ate_${ate}.xlsx`, new Blob([xlsxBytes(linhasExcel(sub))], {type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+  await new Promise(r => setTimeout(r, 400));
+  descarregar(`workflow_arquivo_ate_${ate}.json`, JSON.stringify(ficheiroCopia(DB)));
+  // 2) só tira da app depois de confirmar que os ficheiros ficaram guardados
+  if (!await ask({title: 'Os ficheiros ficaram guardados?', text: `Confirme que estão nas Transferências: workflow_arquivo_ate_${ate}.xlsx e .json. Guarde-os num sítio seguro. Para voltar a ver estas IPOs na app, restaure o ficheiro .json noutro navegador ou numa janela anónima.`, ok: 'Sim, arquivar', no: 'Ainda não'})) { toast('Nada foi tirado da app.'); return; }
+  if (mudar(pl => arquivarIpos(pl, [...ids], ate, chefeAtual()), `${lista.length} IPO(s) arquivada(s).`)) medirEspaco().then(() => render());
+}
 function vDados() {
   const A = COPIA_AUTO;
   return [h('div', {class: 'hd'}, h('h1', null, 'Cópias e Excel')),
@@ -515,7 +548,8 @@ function vDados() {
       h('div', {class: 'card stack'}, h('b', {style: 'font-size:16px'}, 'Chefes neste computador'),
         h('div', {class: 'chips'}, (DB.chefes || []).map(c => h('span', {class: 'chip' + (c.id === (chefeAtual() || {}).id ? ' on' : '')}, c.nome))),
         h('div', {class: 'row'}, btn('btn g sm', 'Mudar o meu PIN', mudarPinChefe), btn('btn g sm', '+ Outro chefe', () => { sessionStorage.removeItem('wf.chefe'); ENTRADA = 'novo-chefe'; render(); }),
-          btn('btn g sm', [svg(ICON.lock, 14), 'Bloquear'], () => { sessionStorage.removeItem('wf.chefe'); ENTRADA = null; render(); })))),
+          btn('btn g sm', [svg(ICON.lock, 14), 'Bloquear'], () => { sessionStorage.removeItem('wf.chefe'); ENTRADA = null; render(); }))),
+      cartaoArquivo()),
     h('div', {class: 'sub', style: 'margin-top:14px'}, linhaEspaco()),
     h('div', {class: 'sec'}, 'Zona de perigo'),
     btn('btn red sm', 'Apagar tudo e começar do zero', async () => {

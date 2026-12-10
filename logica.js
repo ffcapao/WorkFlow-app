@@ -346,8 +346,47 @@ function producao(p, desde, ate) {
     x.un += g.qtd || 0; x.min += g.tempo || 0;
   }
   for (const h of p.hist) if (dentro(h.ts) && (h.detalhes || []).some(d => d.o === 'Estado da IPO' && d.depois === ESTADO_IPO_NOME.fechada)) r.fechadas++;
+  // IPOs arquivadas: só ficou o resumo por mês; conta o mês inteiro se começar dentro do período
+  for (const [mes, m] of Object.entries((p.resumo && p.resumo.meses) || {})) {
+    const ini = mes + '-01';
+    if ((desde && ini < desde.slice(0, 10)) || (ate && ini >= ate.slice(0, 10))) continue;
+    r.un += m.un; r.min += m.min; r.registos += m.registos; r.fechadas += m.fechadas;
+    for (const [id, x] of Object.entries(m.porEquipa)) { const e = r.porEquipa[id] || (r.porEquipa[id] = {un: 0, min: 0}); e.un += x.un; e.min += x.min; }
+    for (const [id, x] of Object.entries(m.porPessoa)) { const e = r.porPessoa[id] || (r.porPessoa[id] = {nome: x.nome, un: 0, min: 0}); e.un += x.un; e.min += x.min; }
+  }
   return r;
 }
+// quando foi fechada (último fecho no histórico; senão o último registo; senão a criação)
+function fechadaEm(p, ped) {
+  let ts = '';
+  for (const h of p.hist) if (h.alvo && h.alvo.pedido === ped.id && (h.detalhes || []).some(d => d.o === 'Estado da IPO' && d.depois === ESTADO_IPO_NOME.fechada) && h.ts > ts) ts = h.ts;
+  if (!ts) for (const pc of ped.pecas) for (const t of pc.tarefas) for (const g of t.regs) if (g.ts > ts) ts = g.ts;
+  return ts || ped.criadoEm;
+}
+// IPOs fechadas antes de uma data (AAAA-MM-DD) que podem ser arquivadas
+function paraArquivar(p, antesDe) { return p.pedidos.filter(ped => ped.estadoIpo === 'fechada' && fechadaEm(p, ped).slice(0, 10) < antesDe); }
+// tira as IPOs da app, deixando um resumo por mês para a "Produção"; o histórico delas sai também
+// (o Excel e o ficheiro de arquivo guardam-nos antes). Os ids já recebidos (aplicados) ficam, para nada duplicar.
+function arquivarIpos(p, ids, antesDe, autor) {
+  const sai = new Set(ids); if (!sai.size) return {erro: 'Não há IPOs para arquivar.'};
+  p.resumo = p.resumo || {meses: {}};
+  const mesDe = ts => ts.slice(0, 7), M = p.resumo.meses;
+  const balde = ts => M[mesDe(ts)] || (M[mesDe(ts)] = {un: 0, min: 0, registos: 0, fechadas: 0, porEquipa: {}, porPessoa: {}});
+  for (const ped of p.pedidos) if (sai.has(ped.id)) {
+    for (const pc of ped.pecas) for (const t of pc.tarefas) for (const g of t.regs) {
+      const m = balde(g.ts); m.un += g.qtd || 0; m.min += g.tempo || 0; m.registos++;
+      const e = m.porEquipa[t.equipa] || (m.porEquipa[t.equipa] = {un: 0, min: 0}); e.un += g.qtd || 0; e.min += g.tempo || 0;
+      const x = m.porPessoa[g.pessoa] || (m.porPessoa[g.pessoa] = {nome: g.pessoaNome, un: 0, min: 0}); x.un += g.qtd || 0; x.min += g.tempo || 0;
+    }
+  }
+  for (const h of p.hist) if (h.alvo && sai.has(h.alvo.pedido) && (h.detalhes || []).some(d => d.o === 'Estado da IPO' && d.depois === ESTADO_IPO_NOME.fechada)) balde(h.ts).fechadas++;
+  const n = p.pedidos.filter(x => sai.has(x.id)).length;
+  p.pedidos = p.pedidos.filter(x => !sai.has(x.id));
+  p.hist = p.hist.filter(h => !(h.alvo && sai.has(h.alvo.pedido)));
+  logH(p, autor, 'arquivo', `${n} IPO(s) fechada(s) antes de ${antesDe.split('-').reverse().join('/')} arquivada(s)`);
+  return {ok: n};
+}
+
 // fechar a IPO: só quando todas as equipas de todas as peças concluíram
 function podeFecharIpo(ped) { return ped.pecas.length > 0 && ped.pecas.every(pc => pc.tarefas.length > 0 && pc.tarefas.every(t => t.estado === 'feito')); }
 function podeRegistar(p, pessoaId, tarefa) { const x = pessoaDe(p, pessoaId); return !!x && (tarefa.ops.includes(pessoaId) || x.equipa === tarefa.equipa); }
@@ -511,6 +550,6 @@ function dataHora(iso) {
 
 if (typeof module !== 'undefined') module.exports = {WF_VERSAO, ESTADOS, ESTADO_NOME, ESTADOS_IPO, CORES_EQUIPA, uid, agora, clone, bate, fmtTempo, planoVazio, equipasIniciais,
   addEquipa, editarEquipa, arquivarEquipa, trabalhoAberto, addPessoa, editarPessoa, addCampo, editarCampo, addOpcao, editarOpcao, moverCampo, valorCampo, textoCampo,
-  criarPedido, editarPedido, apagarPedido, dadosDoPedido, corrigirTarefa, addNota, estadoPeca, estadoPedido, progressoPedido, tempoPorUnidade, tarefasDaPessoa, podeRegistar, podeFecharIpo, producao,
+  criarPedido, editarPedido, apagarPedido, dadosDoPedido, corrigirTarefa, addNota, estadoPeca, estadoPedido, progressoPedido, tempoPorUnidade, tarefasDaPessoa, podeRegistar, podeFecharIpo, producao, fechadaEm, paraArquivar, arquivarIpos,
   novaEntrada, validarEntrada, aplicarEntrada, planoComEntradas, receberTrabalho, atualizarCatalogo, doCatalogo, sugestoesCatalogo, valoresUsados,
   ficheiroPlano, ficheiroTrabalho, ficheiroCopia, lerFicheiro, linhasExcel, achar, pessoaDe, equipaDe};

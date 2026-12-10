@@ -160,10 +160,20 @@ function descarregar(nome, conteudo, tipo) {
   const a = h('a', {href: url, download: nome}); document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
+// abre a partilha do telemóvel (WhatsApp, Bluetooth…) com o ficheiro; sem partilha, descarrega-o.
+// O Chrome do Android só partilha alguns tipos (não .json), por isso vai como .txt (o conteúdo é o mesmo e a app abre os dois).
+// Devolve 'partilhado' | 'descarregado' | null (a pessoa cancelou)
+async function partilharFicheiro(nome, texto, titulo) {
+  try {
+    const f = new File([texto], nome.replace(/\.json$/, '.txt'), {type: 'text/plain'});
+    if (navigator.canShare && navigator.share && navigator.canShare({files: [f]})) { await navigator.share({files: [f], title: titulo}); return 'partilhado'; }
+  } catch (e) { if (e && e.name === 'AbortError') return null; }
+  descarregar(nome, texto); return 'descarregado';
+}
 // abre a escolha de ficheiros e devolve [{nome, texto}]
 function escolherFicheiros(multiplos) {
   return new Promise(res => {
-    const inp = h('input', {type: 'file', accept: '.json,application/json', multiple: multiplos ? true : null, style: 'display:none'});
+    const inp = h('input', {type: 'file', accept: '.json,.txt,application/json,text/plain', multiple: multiplos ? true : null, style: 'display:none'});
     inp.addEventListener('change', async () => { const fs = [...inp.files]; inp.remove(); res(await Promise.all(fs.map(async f => ({nome: f.name, texto: await f.text()})))); });
     document.body.append(inp); inp.click();
   });

@@ -9,7 +9,7 @@
 const DB_CHAVE = 'wf.db';
 // DB = {v, modo:'chefe'|'equipa'|null,
 //   chefe:  plano, chefes:[{id,nome,pinHash,sal}], catalogo, recebidos:[{em, nome, pessoa, resumo}], envios:[{em, rev}],
-//   equipa: base (plano recebido), baseInfo {rev, enviadoEm, abertoEm}, pessoa (id), pins {pessoaId:{hash,sal}}, entradas:[], timers {tarefaId: iso}, ultimoEnvio,
+//   equipa: base (plano recebido), colegas (registos partilhados por colegas: só para ver, nunca vão no envio), baseInfo {rev, enviadoEm, abertoEm}, pessoa (id), pins {pessoaId:{hash,sal}}, entradas:[], timers {tarefaId: iso}, ultimoEnvio,
 //   ambos:  vistas (ids de notas já vistas), ultimaCopia}
 function dbVazia() { return {v: 1, modo: null, vistas: [], ultimaCopia: null}; }
 let DB = dbVazia();
@@ -70,7 +70,7 @@ function avisoEspaco() {
 // o plano que este dispositivo mostra
 function planoAtual() {
   if (DB.modo === 'chefe') return DB.plano;
-  if (DB.modo === 'equipa' && DB.base) { if (!_planoVistoCache) _planoVistoCache = planoComEntradas(DB.base, DB.entradas || []); return _planoVistoCache; }
+  if (DB.modo === 'equipa' && DB.base) { if (!_planoVistoCache) _planoVistoCache = planoComEntradas(DB.base, [...(DB.colegas || []), ...(DB.entradas || [])]); return _planoVistoCache; }
   return null;
 }
 function pedirArmazenamentoPersistente() { try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* sem suporte */ } }

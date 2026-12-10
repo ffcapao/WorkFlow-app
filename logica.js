@@ -438,7 +438,10 @@ function aplicarEntrada(p, e, recebidoEm) {
   if (!tarefa.ops.includes(e.pessoa.id)) {
     tarefa.ops.push(e.pessoa.id); det.push({o: 'Operador', antes: '', depois: e.pessoa.nome});
   }
-  if (e.qtd) { const antes = tarefa.feito; tarefa.feito = Math.max(0, tarefa.feito + Number(e.qtd)); det.push({o: 'Feito', antes: String(antes), depois: String(tarefa.feito)}); }
+  if (e.qtd) {
+    const antes = tarefa.feito; tarefa.feito = Math.max(0, tarefa.feito + Number(e.qtd)); det.push({o: 'Feito', antes: String(antes), depois: String(tarefa.feito)});
+    if (antes <= tarefa.qty && tarefa.feito > tarefa.qty) avisos.push(`${eq ? eq.nome + ' · ' : ''}${peca.pn || peca.nome} (${pedido.ipo || 'sem IPO'}) ficou com ${tarefa.feito}/${tarefa.qty}: passou da quantidade`);
+  }
   if (e.tempo) { const antes = tarefa.tempo; tarefa.tempo = Math.max(0, tarefa.tempo + Number(e.tempo)); det.push({o: 'Tempo', antes: fmtTempo(antes), depois: fmtTempo(tarefa.tempo)}); }
   if (e.estado && e.estado !== tarefa.estado) {
     if (!tarefa.estadoTs || e.ts >= tarefa.estadoTs) { det.push({o: 'Estado', antes: ESTADO_NOME[tarefa.estado], depois: ESTADO_NOME[e.estado]}); tarefa.estado = e.estado; tarefa.estadoTs = e.ts; }

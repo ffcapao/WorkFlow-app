@@ -182,7 +182,7 @@ async function abrirPlanoPrimeiraVez() {
   const r = lerFicheiro(fs[0].texto);
   if (r.erro) { toast(r.erro); return; }
   if (r.tipo === 'copia') { toast('Isto é uma cópia de segurança: use "Restaurar uma cópia de segurança".'); return; }
-  if (r.tipo !== 'plano') { toast('Este ficheiro é trabalho de uma pessoa: abre-se no Modo Chefe, em Envios.'); return; }
+  if (r.tipo !== 'plano') { toast('Este ficheiro é trabalho de uma pessoa: primeiro abre o plano do chefe; depois, em Enviar, abre o trabalho dos colegas.'); return; }
   DB = Object.assign(dbVazia(), DB, {modo: 'equipa'});
   receberPlano(r.dados);
   ENTRADA = null; render(true);
@@ -193,6 +193,7 @@ function receberPlano(f) {
   // as entradas que o chefe já juntou e que já foram enviadas deixam de ser precisas
   const ja = new Set(f.plano.aplicados || []);
   DB.entradas = (DB.entradas || []).filter(e => !(ja.has(e.id) && e._env));
+  DB.colegas = (DB.colegas || []).filter(e => !ja.has(e.id));   // o chefe já os juntou: o plano novo já os traz
   DB.timers = DB.timers || {};
   salvar();
 }

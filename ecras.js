@@ -157,7 +157,11 @@ function registar(pedidoId, pecaId, tarefaId) {
   const nota = h('textarea', {class: 'in', placeholder: 'Ex.: falta resina', 'aria-label': 'Nota'});
   const erro = h('div', {class: 'sub', style: 'color:var(--rd)'});
   const close = openSheet([
-    h('div', null, h('h3', null, tituloPeca(peca)), h('div', {class: 'sub'}, `${pedido.ipo || 'Sem IPO'} · ${nomeEquipa(p, tarefa.equipa)} · feito ${fmt(tarefa.feito)} de ${fmt(tarefa.qty)}${falta ? ` · faltam ${fmt(falta)}` : ''}`)),
+    h('div', null, h('h3', null, tituloPeca(peca)), h('div', {class: 'sub'}, `${pedido.ipo || 'Sem IPO'} · ${nomeEquipa(p, tarefa.equipa)} · feito ${fmt(tarefa.feito)} de ${fmt(tarefa.qty)}${falta ? ` · faltam ${fmt(falta)}` : ''}`),
+      h('div', {class: 'sub', style: 'font-size:12.5px', 'data-conta': 'origem'}, (() => {
+        const cs = colegasNaTarefa(tarefa.id);
+        return `Conta o plano do chefe de ${quando(DB.baseInfo && DB.baseInfo.enviadoEm)}` + (cs.length ? ` e o trabalho partilhado: ${cs.map(c => `${fmt(c.un)} de ${c.nome} (${quando(c.em)})`).join(', ')}.` : '. O que os colegas fizeram depois pode ainda não estar aqui.');
+      })())),
     h('div', {class: 'lbl'}, 'Quantas fizeste agora?'),
     h('div', {class: 'stp'}, btn('', '−', () => setQ(qtd - 1), {'aria-label': 'Menos um'}), qIn, btn('', '+', () => setQ(qtd + 1), {'aria-label': 'Mais um'})),
     h('div', {class: 'chips'}, btn('chip', '+1', () => setQ(qtd + 1)), btn('chip', '+5', () => setQ(qtd + 5)), falta ? btn('chip', `+${falta} (tudo)`, () => setQ(falta)) : null),
@@ -172,6 +176,7 @@ function registar(pedidoId, pecaId, tarefaId) {
       if (estado === 'feito' && tarefa.estado !== 'feito') e.estado = 'feito';
       const msg = validarEntrada(p, e);
       if (msg) { erro.textContent = msg; return; }
+      if (qtd > 0 && tarefa.feito + qtd > tarefa.qty && !await ask({title: `Isto passa das ${fmt(tarefa.qty)}`, text: `Já estão feitas ${fmt(tarefa.feito)} de ${fmt(tarefa.qty)}; com estas ${fmt(qtd)} ficam ${fmt(tarefa.feito + qtd)}. Confirmas? (Se um colega já registou parte, pede-lhe o trabalho dele.)`, ok: 'Sim, registar', no: 'Corrigir'})) return;
       if (!tarefa.ops.includes(pessoa.id)) {
         if (!await ask({title: 'Ficas como operador?', text: `Esta peça ainda não tinha ninguém da ${nomeEquipa(p, tarefa.equipa)}. Ao registar, ficas como operador dela.`, ok: 'Sim, registar'})) return;
       }

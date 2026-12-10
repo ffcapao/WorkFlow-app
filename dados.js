@@ -24,7 +24,7 @@ async function carregarDB() {
       await idbSet('db', velho);
       if (await idbGet('db') === velho) { localStorage.removeItem(DB_CHAVE); texto = velho; }
       else { ARMAZ.idb = false; texto = velho; }
-    }
+    } else if (texto != null && velho === texto) localStorage.removeItem(DB_CHAVE);   // migração interrompida a meio: a cópia antiga é igual, já não faz falta
   } catch (e) { ARMAZ.idb = false; }
   if (!ARMAZ.idb) { try { texto = localStorage.getItem(DB_CHAVE); } catch (e) { texto = null; } }
   try { DB = texto ? Object.assign(dbVazia(), JSON.parse(texto)) : dbVazia(); }

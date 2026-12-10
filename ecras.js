@@ -264,3 +264,91 @@ function vHistorico() {
     dias.length ? h('div', null, dias.map(x => [h('div', {class: 'sec hdia'}, x.d), h('div', {class: 'hlist'}, x.gs.map(linha))]),
       total > f.n ? btn('btn g block', `Mostrar mais (${fmt(total - f.n)})`, () => { f.n += 200; render(); }) : null) : h('div', {class: 'empty'}, 'Nada no histórico com estes filtros.')];
 }
+
+/* ---------- QR: mostrar e ler (qr.js faz os códigos; aqui ficam as folhas) ---------- */
+// mostra um ficheiro do WorkFlow em QR (um ou uma sequência que muda sozinha). fim = {label, fn} (botão extra)
+async function mostrarQR(titulo, texto, sub, fim) {
+  const partes = await qrPacotes(texto);
+  if (!partes) { toast('É demasiado grande para QR. Envie o ficheiro.'); return; }
+  const lado = Math.min(window.innerWidth - 56, 440), cache = new Map();
+  const cv = h('canvas', {class: 'qrcv', 'aria-label': 'Código QR', 'data-partes': partes.length}), info = h('div', {class: 'sub', style: 'text-align:center', 'data-qr': 'info'});
+  let i = 0, pausa = false, timer = null;
+  const mostrar = () => {
+    if (!cache.has(i)) cache.set(i, qrCriar(partes[i], 'M'));
+    qrDesenhar(cv, cache.get(i), lado * (window.devicePixelRatio || 1)); cv.style.width = cv.style.height = lado + 'px';
+    info.textContent = partes.length > 1 ? `Código ${i + 1} de ${partes.length}${pausa ? ' (em pausa)' : ''}` : '';
+  };
+  const passo = d => { i = (i + d + partes.length) % partes.length; mostrar(); };
+  const ctrl = partes.length > 1 ? h('div', {class: 'row', style: 'justify-content:center'},
+    btn('btn g sm', '‹', () => { pausa = true; passo(-1); }, {'aria-label': 'Anterior'}),
+    btn('btn g sm', 'Pausa', e => { pausa = !pausa; e.currentTarget.textContent = pausa ? 'Continuar' : 'Pausa'; mostrar(); }, {'data-acao': 'qr-pausa'}),
+    btn('btn g sm', '›', () => { pausa = true; passo(1); }, {'aria-label': 'Seguinte'})) : null;
+  const close = openSheet([h('h3', null, titulo),
+    h('div', {class: 'sub'}, sub || 'No outro aparelho: WorkFlow → Ler QR, e aponta a câmara para aqui.'),
+    partes.length > 1 ? h('div', {class: 'sub'}, `São ${partes.length} códigos que mudam sozinhos: mantém a câmara apontada até ler todos (a ordem não importa).`) : null,
+    h('div', {class: 'qrbox'}, cv), info, ctrl,
+    h('div', {class: 'row'}, btn('btn g', 'Fechar', () => close()), fim ? btn('btn', fim.label, () => { close(); fim.fn(); }, {'data-acao': 'qr-fim'}) : null)],
+  () => clearInterval(timer));
+  mostrar();
+  if (partes.length > 1) timer = setInterval(() => { if (!pausa) passo(1); }, 450);
+}
+// lê QR do WorkFlow com a câmara ou de imagens; quando tem tudo chama aoLer(texto)
+function lerQR(titulo, aoLer) {
+  const col = qrColetor(), estado = h('div', {class: 'sub', style: 'text-align:center', 'data-qr': 'estado'}, 'A ligar a câmara…');
+  const video = h('video', {class: 'qrvid', playsinline: true, muted: true, autoplay: true});
+  const cv = document.createElement('canvas'), ctx = cv.getContext('2d', {willReadFrequently: true});
+  let stream = null, vivo = true, ocupado = false, det = null, n = 0;
+  try { if ('BarcodeDetector' in window) det = new BarcodeDetector({formats: ['qr_code']}); } catch (e) { det = null; }
+  const parar = () => { vivo = false; if (stream) stream.getTracks().forEach(t => t.stop()); };
+  // tenta ler uma imagem/fotograma; devolve o texto ou null
+  const ler = async (fonte, w, hh) => {
+    if (det && n++ % 2 === 0) { try { const r = await det.detect(fonte); if (r.length) return r.map(x => x.rawValue); } catch (e) { /* usa o leitor da app */ } }
+    const esc = Math.min(1, 1000 / Math.max(w, hh)); cv.width = Math.round(w * esc); cv.height = Math.round(hh * esc);
+    ctx.drawImage(fonte, 0, 0, cv.width, cv.height);
+    const t = qrLer(ctx.getImageData(0, 0, cv.width, cv.height));
+    return t ? [t] : [];
+  };
+  const tratar = async textos => {
+    for (const t of textos) {
+      const r = await col.juntar(t);
+      if (r.estado === 'outro') estado.textContent = 'Este QR não é do WorkFlow.';
+      else if (r.estado === 'erro') estado.textContent = 'Não foi possível ler os dados. Tenta outra vez.';
+      else if (r.estado === 'parte') { estado.textContent = `Lidos ${r.tem} de ${r.total} códigos… continua a apontar.`; if (navigator.vibrate) navigator.vibrate(30); }
+      else if (r.estado === 'fim') { if (navigator.vibrate) navigator.vibrate(80); parar(); close(); aoLer(r.texto); return true; }
+    }
+    return false;
+  };
+  const ciclo = async () => {
+    if (!vivo) return;
+    if (!ocupado && video.readyState >= 2 && video.videoWidth) {
+      ocupado = true;
+      try { await tratar(await ler(video, video.videoWidth, video.videoHeight)); } catch (e) { /* fotograma seguinte */ }
+      ocupado = false;
+    }
+    if (vivo) setTimeout(ciclo, 120);
+  };
+  const imagens = async () => {
+    const fs = await new Promise(res => {
+      const inp = h('input', {type: 'file', accept: 'image/*', multiple: true, style: 'display:none'});
+      inp.addEventListener('change', () => { const l = [...inp.files]; inp.remove(); res(l); }); document.body.append(inp); inp.click();
+    });
+    let algum = false;
+    for (const f of fs) {
+      let bmp; try { bmp = await createImageBitmap(f); } catch (e) { continue; }
+      const ts = await ler(bmp, bmp.width, bmp.height); if (ts.length) algum = true;
+      if (await tratar(ts)) return;
+    }
+    if (fs.length && !algum) estado.textContent = 'Não encontrei nenhum QR nessa imagem.';
+  };
+  const close = openSheet([h('h3', null, titulo), h('div', {class: 'qrbox'}, video), estado,
+    h('div', {class: 'row'}, btn('btn g', 'Fechar', () => close()), btn('btn g', [svg(ICON.download, 16), 'Ler de imagem'], imagens, {'data-acao': 'qr-imagem'}))], parar);
+  (async () => {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: {ideal: 'environment'}, width: {ideal: 1280}, height: {ideal: 720}}, audio: false});
+      if (!vivo) { stream.getTracks().forEach(t => t.stop()); return; }
+      video.srcObject = stream; await video.play().catch(() => {});
+      estado.textContent = 'Aponta para o QR.'; ciclo();
+    } catch (e) { video.remove(); estado.textContent = 'Sem câmara (ou sem autorização). Podes ler a partir de uma imagem: tira uma fotografia ou captura de ecrã ao QR.'; }
+  })();
+  return close;
+}

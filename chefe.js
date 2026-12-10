@@ -429,16 +429,17 @@ async function menuOpcao(c, o) {
 }
 
 /* ---------- Envios ---------- */
-function enviarPlano() {
+function enviarPlano(qr) {
   const f = ficheiroPlano(DB.plano, eu());
   DB.envios = DB.envios || []; DB.envios.push({em: f.enviadoEm, rev: f.rev});
   salvar();
+  if (qr === true) { render(); mostrarQR('Plano por QR', JSON.stringify(f), 'Nos telemóveis: WorkFlow → Enviar → Ler QR (ou, na primeira vez, "Ler o plano por QR") e aponta a câmara para aqui.'); return; }
   descarregar(`workflow_plano_${horaFicheiro()}.json`, JSON.stringify(f));
   render();
   toast('Plano guardado nas Transferências. Envie-o à equipa (WhatsApp, email…).');
 }
-async function receberTrabalhoUI() {
-  const fs = await escolherFicheiros(true); if (!fs.length) return;
+async function receberTrabalhoUI(dados) {
+  const fs = Array.isArray(dados) ? dados : await escolherFicheiros(true); if (!fs.length) return;
   const bons = [], maus = [];
   for (const f of fs) {
     const r = lerFicheiro(f.texto);
@@ -469,10 +470,13 @@ function vEnvios() {
       h('div', {class: 'card stack'}, h('b', {style: 'font-size:16px'}, 'Enviar plano'),
         h('div', {class: 'sub'}, ult ? `Último envio: ${quando(ult.em)} (versão ${ult.rev}).` : 'Ainda não enviou o plano.'),
         mudouDesde ? h('div', {class: 'sub', style: 'color:var(--am)'}, 'Há alterações desde o último envio.') : null,
-        btn('btn', [svg(ICON.upload, 16), 'Enviar plano'], enviarPlano, {'data-acao': 'enviar-plano'})),
+        h('div', {class: 'row'}, btn('btn', [svg(ICON.upload, 16), 'Enviar plano'], () => enviarPlano(), {'data-acao': 'enviar-plano'}),
+          btn('btn g', [svg(ICON.qr, 16), 'Mostrar em QR'], () => enviarPlano(true), {'data-acao': 'plano-qr'}))),
       h('div', {class: 'card stack'}, h('b', {style: 'font-size:16px'}, 'Receber trabalho'),
         h('div', {class: 'sub'}, 'Escolha um ou vários ficheiros "workflow_trabalho_…". As quantidades somam-se; o mesmo ficheiro duas vezes não duplica.'),
-        btn('btn', [svg(ICON.download, 16), 'Receber trabalho'], receberTrabalhoUI, {'data-acao': 'receber'}))),
+        h('div', {class: 'row'}, btn('btn', [svg(ICON.download, 16), 'Receber trabalho'], () => receberTrabalhoUI(), {'data-acao': 'receber'}),
+          btn('btn g', [svg(ICON.scan, 16), 'Ler por QR'], () => lerQR('Ler trabalho por QR', t => receberTrabalhoUI([{nome: 'QR', texto: t}])), {'data-acao': 'receber-qr'})),
+        h('div', {class: 'sub'}, 'Ler por QR: o telemóvel mostra "Mostrar em QR" e aponta-se para a webcam do computador (ou lê-se de uma imagem).'))),
     h('div', {class: 'sec'}, 'Recebidos'),
     recs.length ? h('div', {class: 'stack'}, [...recs].reverse().slice(0, 20).map(r => h('div', {class: 'it'}, h('div', {class: 'tx'}, h('b', null, r.pessoa || '?'), h('small', null, `${dataHora(r.em)} · ${r.nome} · ${r.resumo}`)))))
       : h('div', {class: 'empty'}, 'Ainda não recebeu nenhum ficheiro de trabalho.')];

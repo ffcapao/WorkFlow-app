@@ -95,10 +95,17 @@ function ecraEntrada() {
   if (DB._erroLeitura) add(h('div', {class: 'banner'}, 'Os dados guardados neste dispositivo não se conseguiram ler. Se tiver uma cópia de segurança, restaure-a.'));
 
   if (!DB.modo) {
+    if (ENTRADA === 'equipa-abrir') {
+      add(...titulo('Abrir o plano', 'Abre o ficheiro que o chefe enviou, ou lê o QR que ele mostra no ecrã.'),
+        btn('btn block', 'Abrir o ficheiro do plano', abrirPlanoPrimeiraVez, {'data-acao': 'abrir-plano-1'}),
+        btn('btn g block', [svg(ICON.scan, 18), 'Ler o plano por QR'], () => lerQR('Ler o plano do chefe', t => abrirPlanoPrimeiraVez([{nome: 'QR', texto: t}])), {'data-acao': 'ler-plano-qr'}),
+        btn('link', '‹ Voltar', () => { ENTRADA = null; render(); }));
+      return wrap;
+    }
     if (ENTRADA === 'novo-chefe') { add(...titulo('Criar a conta de chefe', 'O seu nome fica registado nos pedidos e em todas as alterações.'), ...formChefeNovo(() => { ENTRADA = null; render(true); })); return wrap; }
     add(...titulo('WorkFlow', 'Plano de produção da equipa. Privado: os dados ficam só neste dispositivo e não vão para a internet.'),
       h('button', {class: 'opt', type: 'button', onclick: () => { ENTRADA = 'novo-chefe'; render(); }}, h('b', null, 'Sou chefe'), h('small', null, 'Crio os pedidos e junto o trabalho da equipa (melhor no computador).')),
-      h('button', {class: 'opt', type: 'button', onclick: abrirPlanoPrimeiraVez}, h('b', null, 'Sou da equipa'), h('small', null, 'Abro o plano que o chefe me enviou e registo o meu trabalho.')),
+      h('button', {class: 'opt', type: 'button', onclick: () => { ENTRADA = 'equipa-abrir'; render(); }}, h('b', null, 'Sou da equipa'), h('small', null, 'Abro o plano que o chefe me enviou e registo o meu trabalho.')),
       btn('link', 'Restaurar uma cópia de segurança', async () => { if (await restaurarCopia()) render(true); }));
     return wrap;
   }
@@ -122,7 +129,8 @@ function ecraEntrada() {
     return wrap;
   }
   // equipa
-  if (!DB.base) { add(...titulo('Abrir o plano', 'Abra o ficheiro que o chefe enviou (workflow_plano_….json).'), btn('btn block', 'Abrir o plano', abrirPlanoPrimeiraVez), btn('link', 'Voltar ao início', () => { DB.modo = null; salvar(); render(); })); return wrap; }
+  if (!DB.base) { add(...titulo('Abrir o plano', 'Abra o ficheiro que o chefe enviou (workflow_plano_….json).'), btn('btn block', 'Abrir o plano', abrirPlanoPrimeiraVez),
+    btn('btn g block', [svg(ICON.scan, 18), 'Ler o plano por QR'], () => lerQR('Ler o plano do chefe', t => abrirPlanoPrimeiraVez([{nome: 'QR', texto: t}])), {'data-acao': 'ler-plano-qr'}), btn('link', 'Voltar ao início', () => { DB.modo = null; salvar(); render(); })); return wrap; }
   const p = DB.base;
   const quem = ENTRADA && ENTRADA.pessoa ? pessoaDe(p, ENTRADA.pessoa) : null;
   if (!quem) {
@@ -177,8 +185,8 @@ function formChefeNovo(fim, extra) {
   });
   return [h('div', {class: 'f'}, h('label', null, 'Nome'), nome), msg, pin, btn('link', '‹ Voltar', () => { ENTRADA = null; render(); })];
 }
-async function abrirPlanoPrimeiraVez() {
-  const fs = await escolherFicheiros(false); if (!fs.length) return;
+async function abrirPlanoPrimeiraVez(dados) {
+  const fs = Array.isArray(dados) ? dados : await escolherFicheiros(false); if (!fs.length) return;
   const r = lerFicheiro(fs[0].texto);
   if (r.erro) { toast(r.erro); return; }
   if (r.tipo === 'copia') { toast('Isto é uma cópia de segurança: use "Restaurar uma cópia de segurança".'); return; }

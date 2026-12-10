@@ -116,6 +116,14 @@ function abrirTrabalhoColega(fs) {
   if (novos) toast(`Trabalho de ${[...nomes].join(', ')}: ${novos} registo(s) novo(s). Já contam nos números deste telemóvel.`);
   else toast(proprio && !antigos ? 'Este é o teu próprio trabalho.' : 'Nada de novo: este telemóvel já tinha estes registos.');
 }
+// o meu trabalho em QR: o que está por enviar (ou, se já foi tudo, o que o chefe ainda não juntou)
+function mostrarMeuTrabalhoQR() {
+  const me = pessoaAtual(), pend = porEnviar(), lista = pend.length ? pend : (DB.entradas || []).filter(e => e._env);
+  if (!lista.length) { toast('Ainda não registaste nada.'); return; }
+  mostrarQR(`Trabalho de ${me.nome}`, JSON.stringify(ficheiroTrabalho(lista, me)), 'O chefe (Envios → Ler trabalho por QR) ou um colega (Enviar → Ler QR) aponta a câmara para aqui.',
+    pend.length ? {label: 'O chefe já leu: marcar como enviado', fn: () => { const em = agora(); for (const e of pend) e._env = em; DB.ultimoEnvio = em; salvar(); render(); toast('Marcado como enviado.'); }} : null);
+}
+function lerQREquipa() { lerQR('Ler QR (plano do chefe ou trabalho de um colega)', t => abrirPlanoNovo([{nome: 'QR', texto: t}])); }
 async function abrirTrabalhoColegaUI() {
   const fs = await escolherFicheiros(true); if (!fs.length) return;
   const bons = [];
@@ -128,8 +136,8 @@ function colegasNaTarefa(tarefaId) {
   for (const e of DB.colegas || []) if (e.tarefa === tarefaId && e.qtd) { const x = por.get(e.pessoa.id) || por.set(e.pessoa.id, {nome: e.pessoa.nome, un: 0, em: ''}).get(e.pessoa.id); x.un += e.qtd; if ((e._partEm || '') > x.em) x.em = e._partEm; }
   return [...por.values()].filter(x => x.un);
 }
-async function abrirPlanoNovo() {
-  const fs = await escolherFicheiros(false); if (!fs.length) return;
+async function abrirPlanoNovo(dados) {
+  const fs = Array.isArray(dados) ? dados : await escolherFicheiros(false); if (!fs.length) return;
   const r = lerFicheiro(fs[0].texto);
   if (r.erro) { toast(r.erro); return; }
   if (r.tipo === 'trabalho') { abrirTrabalhoColega([r.dados]); return; }
@@ -149,6 +157,8 @@ function vEnviar() {
       pend.length ? h('div', {class: 'tl'}, pend.slice(-5).reverse().map(e => h('div', null, h('b', null, quando(e.ts)), ' · ', e.tipo === 'nota' ? `nota: “${e.nota}”` : e.tipo === 'ipo' ? `IPO ${e.estadoIpo === 'fechada' ? 'fechada' : 'reaberta'}` : [e.qtd ? `${e.qtd > 0 ? '+' : ''}${e.qtd} un.` : '', e.tempo ? fmtTempo(e.tempo) : '', e.estado ? ESTADO_NOME[e.estado] : ''].filter(Boolean).join(' · ')))) : null,
       btn('btn block', [svg(ICON.upload, 18), 'Enviar o meu trabalho'], enviarMeuTrabalho, {disabled: pend.length ? null : true, 'data-acao': 'enviar-trabalho'}),
       h('div', {class: 'sub'}, 'Abre a partilha do telemóvel: manda o ficheiro para o grupo (o chefe junta-o ao plano e os colegas ficam a saber quanto fizeste). Pode ir para os dois: nada conta a dobrar.'),
+      h('div', {class: 'row'}, btn('btn g', [svg(ICON.qr, 16), 'Mostrar em QR'], mostrarMeuTrabalhoQR, {'data-acao': 'mostrar-qr', disabled: (DB.entradas || []).length ? null : true}),
+        btn('btn g', [svg(ICON.scan, 16), 'Ler QR'], lerQREquipa, {'data-acao': 'ler-qr'})),
       !pend.length && (DB.entradas || []).some(e => e._env) ? btn('link small', `Partilhar outra vez (${(DB.entradas || []).filter(e => e._env).length} registo(s) que o chefe ainda não juntou)`, partilharOutraVez, {'data-acao': 'partilhar-outra-vez'}) : null),
     h('div', {class: 'card stack', style: 'margin-top:12px'}, h('b', {style: 'font-size:16px'}, 'Trabalho dos colegas'),
       (() => {

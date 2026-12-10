@@ -17,7 +17,7 @@ const ESTADOS_IPO = [{id: 'aberta', nome: 'Aberta'}, {id: 'fechada', nome: 'Fech
 const ESTADO_IPO_NOME = Object.fromEntries(ESTADOS_IPO.map(e => [e.id, e.nome]));
 const CORES_EQUIPA = ['#38bdf8', '#f59e0b', '#a78bfa', '#34d399', '#f472b6', '#fb7185', '#a3e635', '#22d3ee', '#e879f9', '#fbbf24'];
 const TIPOS_CAMPO = [{id: 'texto', nome: 'Texto'}, {id: 'lista', nome: 'Lista de opções'}, {id: 'numero', nome: 'Número'}, {id: 'data', nome: 'Data'}];
-const NIVEIS_CAMPO = [{id: 'pedido', nome: 'No pedido (um valor para todas as peças)'}, {id: 'peca', nome: 'Em cada peça'}, {id: 'pedido+peca', nome: 'No pedido, com exceções por peça'}];
+const NIVEIS_CAMPO = [{id: 'pedido', nome: 'No pedido (um valor para todas as peças)'}, {id: 'peca', nome: 'Em cada peça'}];   // 'pedido+peca' (exceções por peça) deixou de existir: ver migrarCampos
 
 /* ---------- utilitários ---------- */
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 9); }
@@ -41,7 +41,7 @@ function nomeLivre(lista, nome, excetoId) {
 function camposIniciais() {
   return [
     {id: 'celula', nome: 'Célula', tipo: 'texto', nivel: 'pedido', opcoes: [], arquivado: false},
-    {id: 'tipo', nome: 'Tipo de produto', tipo: 'lista', nivel: 'pedido+peca', opcoes: [
+    {id: 'tipo', nome: 'Tipo de produto', tipo: 'lista', nivel: 'pedido', opcoes: [
       {id: 'prepreg', nome: 'Pré-preg', arquivado: false}, {id: 'seco', nome: 'Seco', arquivado: false}, {id: 'kit', nome: 'Kit', arquivado: false}], arquivado: false}
   ];
 }
@@ -74,8 +74,23 @@ function achar(p, pedidoId, pecaId, tarefaId) {
   return {pedido, peca, tarefa};
 }
 const campoDe = (p, id) => p.campos.find(c => c.id === id) || null;
+// campos antigos "no pedido, com exceções por peça" passam a "no pedido"; como cada IPO é uma peça, o valor da peça (se houver) passa para a IPO,
+// para nenhuma IPO mudar o que mostra. Devolve quantos campos mudaram (0 = nada a fazer)
+function migrarCampos(p) {
+  if (!p || !Array.isArray(p.campos)) return 0;
+  let n = 0;
+  for (const c of p.campos) {
+    if (c.nivel !== 'pedido+peca') continue;
+    c.nivel = 'pedido'; n++;
+    for (const ped of p.pedidos || []) {
+      const vals = (ped.pecas || []).map(pc => pc.campos && pc.campos[c.id]).filter(v => v != null && v !== '');
+      if (ped.pecas.length === 1 && vals.length) { ped.campos = ped.campos || {}; ped.campos[c.id] = vals[0]; delete ped.pecas[0].campos[c.id]; }
+    }
+  }
+  return n;
+}
 function camposAtivos(p, nivel) {
-  return p.campos.filter(c => !c.arquivado && (!nivel || c.nivel === nivel || (nivel !== 'pedido+peca' && c.nivel === 'pedido+peca')));
+  return p.campos.filter(c => !c.arquivado && (!nivel || c.nivel === nivel));
 }
 // valor de um campo numa peça (as exceções da peça têm prioridade sobre o valor do pedido)
 function valorCampo(p, pedido, peca, campoId) {
@@ -122,6 +137,26 @@ function arquivarEquipa(p, id, arquivar, autor) {
   e.arquivada = !!arquivar;
   logH(p, autor, 'equipa', `${e.nome} ${arquivar ? 'arquivada' : 'reativada'}`);
   return {ok: e};
+}
+// pessoas que já trabalharam num Part-Number nesta equipa: {pessoaId: nº de IPOs}
+function pessoasNoPN(p, pn, equipa) {
+  const k = semAcentos(String(pn || '')).trim(), r = {};
+  if (!k) return r;
+  for (const ped of p.pedidos) for (const pc of ped.pecas) {
+    if (semAcentos(pc.pn || '').trim() !== k) continue;
+    for (const t of pc.tarefas) if (t.equipa === equipa) for (const id of new Set([...t.ops, ...t.regs.map(g => g.pessoa)])) r[id] = (r[id] || 0) + 1;
+  }
+  return r;
+}
+// IPOs abertas onde a pessoa é operador e a parte dela ainda não acabou
+function iposAbertasDe(p, pessoaId) {
+  return p.pedidos.filter(ped => ped.estadoIpo !== 'fechada' && ped.pecas.some(pc => pc.tarefas.some(t => t.ops.includes(pessoaId) && t.estado !== 'feito'))).length;
+}
+// várias pessoas de uma vez (um nome por linha); as repetidas ficam de fora
+function addPessoas(p, nomes, equipa, autor) {
+  const feitas = [], repetidas = [];
+  for (const n of nomes.map(x => String(x || '').trim()).filter(Boolean)) { const r = addPessoa(p, {nome: n, equipa}, autor); if (r.ok) feitas.push(r.ok); else repetidas.push(n); }
+  return feitas.length ? {ok: feitas, repetidas} : {erro: repetidas.length ? 'Esses nomes já existem.' : 'Escreva pelo menos um nome.'};
 }
 function addPessoa(p, {nome, equipa}, autor) {
   nome = String(nome || '').trim();
@@ -596,6 +631,6 @@ function dataHora(iso) {
 
 if (typeof module !== 'undefined') module.exports = {WF_VERSAO, ESTADOS, ESTADO_NOME, ESTADOS_IPO, CORES_EQUIPA, uid, agora, clone, bate, fmtTempo, planoVazio, equipasIniciais,
   addEquipa, editarEquipa, arquivarEquipa, trabalhoAberto, addPessoa, editarPessoa, addCampo, editarCampo, addOpcao, editarOpcao, moverCampo, valorCampo, textoCampo,
-  criarPedido, editarPedido, apagarPedido, dadosDoPedido, corrigirTarefa, addNota, estadoPeca, estadoPedido, progressoPedido, tempoPorUnidade, tarefasDaPessoa, podeRegistar, podeFecharIpo, producao, fechadaEm, paraArquivar, arquivarIpos,
+  criarPedido, editarPedido, apagarPedido, dadosDoPedido, corrigirTarefa, addNota, estadoPeca, estadoPedido, progressoPedido, tempoPorUnidade, tarefasDaPessoa, podeRegistar, migrarCampos, pessoasNoPN, iposAbertasDe, addPessoas, podeFecharIpo, producao, fechadaEm, paraArquivar, arquivarIpos,
   novaEntrada, validarEntrada, aplicarEntrada, planoComEntradas, receberTrabalho, atualizarCatalogo, doCatalogo, sugestoesCatalogo, valoresUsados,
   ficheiroPlano, ficheiroTrabalho, ficheiroCopia, lerFicheiro, linhasExcel, TIPOS_HIST, tipoHist, agruparHist, resumoGrupo, achar, pessoaDe, equipaDe};

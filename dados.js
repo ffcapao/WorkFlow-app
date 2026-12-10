@@ -29,6 +29,14 @@ async function carregarDB() {
   if (!ARMAZ.idb) { try { texto = localStorage.getItem(DB_CHAVE); } catch (e) { texto = null; } }
   try { DB = texto ? Object.assign(dbVazia(), JSON.parse(texto)) : dbVazia(); }
   catch (e) { DB = dbVazia(); DB._erroLeitura = true; }
+  if (migrarDB()) gravarDB();
+}
+// acerta dados de versões antigas (sem mudar o que se vê); devolve true se mudou alguma coisa
+function migrarDB() {
+  let n = 0;
+  if (DB.plano) n += migrarCampos(DB.plano);
+  if (DB.base) n += migrarCampos(DB.base);
+  return n > 0;
 }
 // grava em segundo plano, por ordem (a última gravação ganha)
 function gravarDB() {
@@ -88,7 +96,7 @@ async function restaurarCopia() {
   const d = r.dados.db;
   const ok = await ask({title: 'Restaurar esta cópia?', text: `Cópia de ${dataHora(r.dados.criadoEm)}.\nTudo o que está agora neste dispositivo é substituído pelo que está na cópia.`, ok: 'Restaurar', danger: true});
   if (!ok) return false;
-  DB = Object.assign(dbVazia(), d); salvar();
+  DB = Object.assign(dbVazia(), d); migrarDB(); salvar();
   sessionStorage.removeItem('wf.chefe');
   toast('Cópia restaurada.');
   return true;

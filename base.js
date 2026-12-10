@@ -63,6 +63,9 @@ function quando(iso) {
 function hojeISO() { const d = new Date(), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; }
 function horaFicheiro() { const d = new Date(), z = n => String(n).padStart(2, '0'); return `${hojeISO()}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`; }
 const estadoTag = (id, curto) => h('span', {class: 'st ' + id}, curto ? ESTADOS.find(e => e.id === id).curto : ESTADO_NOME[id]);
+// iniciais de um nome ("Tiago Silva" → "TS") e a bolinha com elas na cor da equipa
+function iniciais(nome) { const ps = String(nome || '?').trim().split(/\s+/); return ((ps[0] || '?')[0] + (ps.length > 1 ? ps[ps.length - 1][0] : (ps[0][1] || ''))).toUpperCase(); }
+function avatar(nome, cor, cls) { return h('span', {class: 'av ' + (cls || ''), style: `--c:${cor || 'var(--mu)'}`, 'aria-hidden': 'true'}, iniciais(nome)); }
 function equipaPill(eq, txt, estado) { return h('span', {class: 'tp ' + (estado || ''), style: `--c:${eq ? eq.cor : '#888'}`}, eq ? eq.nome : '?', txt != null && txt !== '' ? h('i', null, txt) : null); }
 // Abertas · Fechadas · Todas (com contagens); f.ver guarda a escolha
 function chipsVer(f, peds) {

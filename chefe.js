@@ -134,7 +134,8 @@ function vPedidos() {
 
 /* ---------- Novas IPOs / Editar IPO ---------- */
 // Cada IPO é uma peça (um Part-Number com a sua QTY). No "Novas IPOs" cada linha é uma IPO; os campos de cima são comuns a todas.
-function linhaVazia(antes) { return {ipo: '', pecaId: null, pn: '', nome: '', qty: '', campos: {}, tarefas: antes ? clone(antes.tarefas) : [], auto: false}; }
+// segue = a linha usa as mesmas equipas e pessoas da de cima (até se tocar em "mudar" ou o catálogo a preencher)
+function linhaVazia(antes) { return {ipo: '', pecaId: null, pn: '', nome: '', qty: '', campos: {}, tarefas: antes ? clone(antes.tarefas) : [], auto: false, segue: !!antes}; }
 function abrirForm(pedidoId, duplicar) {
   const p = DB.plano, ped = pedidoId ? pedidoDe(p, pedidoId) : null;
   let F;
@@ -146,34 +147,66 @@ function abrirForm(pedidoId, duplicar) {
   UI.form = F;
   go('form', {form: F});
 }
-// caixa de escolha de equipa (cartão inteiro tocável) + operadores
-function escolhaEquipas(p, tarefas, aoMudar) {
+// cartões das equipas: marcar/desmarcar a equipa e, em cada uma, as pessoas (resumo + folha "Pessoas")
+// ctx = {pn: () => Part-Number da linha, titulo: () => texto da IPO} (para a folha mostrar quem já trabalhou nesse PN)
+function escolhaEquipas(p, tarefas, aoMudar, ctx) {
+  ctx = ctx || {};
   const box = h('div', {class: 'tsels'});
   const desenhar = () => box.replaceChildren(...p.equipas.filter(e => !e.arquivada || tarefas.some(t => t.equipa === e.id)).map(e => {
-    const t = tarefas.find(x => x.equipa === e.id), pessoas = p.pessoas.filter(x => !x.arquivada && x.equipa === e.id);
-    return h('div', {class: 'tline'},
-      h('button', {class: 'tsel' + (t ? ' on' : ''), type: 'button', style: `--c:${e.cor}`, 'aria-pressed': t ? 'true' : 'false', onclick: () => {
-        if (t) tarefas.splice(tarefas.indexOf(t), 1); else tarefas.push({equipa: e.id, ops: [], qtyPropria: false});
-        desenhar(); aoMudar && aoMudar();
-      }}, h('span', {class: 'ck'}, svg(CK, 14)), h('b', null, e.nome), h('span', {class: 'sub spacer', style: 'text-align:right'}, t ? (t.ops.length ? `${t.ops.length} op.` : 'por pegar') : '')),
-      t && pessoas.length ? h('div', {class: 'ops'}, pessoas.map(x => btn('chip' + (t.ops.includes(x.id) ? ' on' : ''), x.nome, () => {
-        if (t.ops.includes(x.id)) t.ops.splice(t.ops.indexOf(x.id), 1);
-        else t.ops.push(x.id);
-        desenhar(); aoMudar && aoMudar();
-      }))) : null);
+    const t = tarefas.find(x => x.equipa === e.id), temPessoas = p.pessoas.some(x => !x.arquivada && x.equipa === e.id);
+    const ops = t ? t.ops.map(id => pessoaDe(p, id)).filter(Boolean) : [];
+    return h('div', {class: 'eq-card' + (t ? ' on' : ''), style: `--c:${e.cor}`, 'data-equipa': e.nome},
+      h('div', {class: 'eq-hd'},
+        h('button', {class: 'tsel' + (t ? ' on' : ''), type: 'button', style: `--c:${e.cor}`, 'aria-pressed': t ? 'true' : 'false', onclick: () => {
+          if (t) tarefas.splice(tarefas.indexOf(t), 1); else tarefas.push({equipa: e.id, ops: [], qtyPropria: false});
+          desenhar(); aoMudar && aoMudar();
+        }}, h('span', {class: 'ck'}, svg(CK, 14)), h('b', null, e.nome)),
+        t && temPessoas ? btn('eq-pbtn', 'Pessoas', () => escolherPessoas(p, e, t, ctx, () => { desenhar(); aoMudar && aoMudar(); }), {'aria-label': `Pessoas da ${e.nome}`}) : null),
+      t ? h('div', {class: 'eq-pp'}, ops.length
+        ? [h('span', {class: 'avs'}, ops.slice(0, 3).map(x => avatar(x.nome, e.cor)), ops.length > 3 ? h('span', {class: 'av mais'}, `+${ops.length - 3}`) : null),
+          h('span', {class: 'eq-nm'}, ops.length <= 3 ? ops.map(x => x.nome.split(' ')[0]).join(', ') : `${ops.slice(0, 2).map(x => x.nome.split(' ')[0]).join(', ')} +${ops.length - 2}`)]
+        : h('span', {class: 'eq-nm mu'}, temPessoas ? 'Por pegar · toda a equipa vê' : 'Por pegar · a equipa ainda não tem pessoas')) : null);
   }));
   desenhar();
   return box;
+}
+// folha "Pessoas da <equipa>": procurar, todas/nenhuma, escolhidas → já trabalharam neste PN → outras
+function escolherPessoas(p, e, t, ctx, aoFechar) {
+  const todas = p.pessoas.filter(x => !x.arquivada && x.equipa === e.id).sort((a, b) => a.nome.localeCompare(b.nome, 'pt'));
+  const noPN = pessoasNoPN(p, ctx.pn ? ctx.pn() : '', e.id);
+  const sel = new Set(t.ops), q = h('input', {class: 'in', type: 'search', placeholder: 'Procurar nome…', 'aria-label': 'Procurar nome', style: 'border-radius:999px'});
+  const lista = h('div', {class: 'ps-lista'}), conta = h('span', {class: 'sub', style: 'margin-left:auto'});
+  const linha = x => h('button', {class: 'ps-row' + (sel.has(x.id) ? ' on' : ''), type: 'button', 'aria-pressed': sel.has(x.id) ? 'true' : 'false', onclick: () => { if (sel.has(x.id)) sel.delete(x.id); else sel.add(x.id); desenhar(); }},
+    h('span', {class: 'ck'}, svg(CK, 15)), avatar(x.nome, e.cor, 'grande'), h('b', null, x.nome), noPN[x.id] ? h('small', null, noPN[x.id] === 1 ? '1 vez' : `${noPN[x.id]} vezes`) : null);
+  const desenhar = () => {
+    const vis = todas.filter(x => !q.value || bate(x.nome, q.value));
+    const esc = vis.filter(x => t.ops.includes(x.id) && sel.has(x.id)), novas = vis.filter(x => !esc.includes(x));
+    const ja = novas.filter(x => noPN[x.id]).sort((a, b) => noPN[b.id] - noPN[a.id]), outras = novas.filter(x => !noPN[x.id]);
+    const grupo = (tit, xs) => xs.length ? [h('div', {class: 'ps-grp'}, tit), xs.map(linha)] : null;
+    lista.replaceChildren(...[grupo('Escolhidas', esc), grupo(`Já trabalharam no ${ctx.pn && ctx.pn() ? ctx.pn() : 'Part-Number'}`, ja), grupo(esc.length || ja.length ? 'Outras' : 'Pessoas', outras),
+      vis.length ? null : h('div', {class: 'empty'}, 'Ninguém com esse nome.')].flat(Infinity).filter(Boolean));
+    conta.textContent = sel.size ? `${sel.size} escolhida(s)` : 'por pegar';
+  };
+  q.addEventListener('input', desenhar);
+  const close = openSheet([
+    h('div', {class: 'row', style: 'align-items:center;gap:8px'}, h('span', {class: 'dot', style: `--c:${e.cor}`}), h('h3', null, `Pessoas da ${e.nome}`), conta),
+    ctx.titulo && ctx.titulo() ? h('div', {class: 'sub'}, ctx.titulo()) : null,
+    q,
+    h('div', {class: 'chips'}, btn('chip', `Todas (${todas.length})`, () => { todas.forEach(x => sel.add(x.id)); desenhar(); }), btn('chip', 'Nenhuma · por pegar', () => { sel.clear(); desenhar(); })),
+    lista,
+    btn('btn block', 'Pronto', () => close(), {'data-acao': 'pessoas-pronto'})],
+  () => { t.ops.splice(0, t.ops.length, ...todas.filter(x => sel.has(x.id)).map(x => x.id), ...t.ops.filter(id => !todas.some(x => x.id === id) && sel.has(id))); aoFechar && aoFechar(); });
+  desenhar();
 }
 function campoInput(p, c, valor, aoMudar, opts) {
   opts = opts || {};
   const ph = opts.placeholder || '';
   if (c.tipo === 'lista') {
     const s = h('select', {class: 'in', 'aria-label': c.nome, 'data-nav': '1', onchange: e => aoMudar(e.target.value)},
-      h('option', {value: ''}, opts.excecao ? 'Igual ao pedido' : '—'), c.opcoes.filter(o => !o.arquivado || o.id === valor).map(o => h('option', {value: o.id, selected: o.id === valor ? true : null}, o.nome)));
+      h('option', {value: ''}, '—'), c.opcoes.filter(o => !o.arquivado || o.id === valor).map(o => h('option', {value: o.id, selected: o.id === valor ? true : null}, o.nome)));
     return s;
   }
-  const inp = h('input', {class: 'in', 'aria-label': c.nome, 'data-nav': '1', value: valor || '', placeholder: opts.excecao ? 'Igual ao pedido' : ph,
+  const inp = h('input', {class: 'in', 'aria-label': c.nome, 'data-nav': '1', value: valor || '', placeholder: ph,
     type: c.tipo === 'data' ? 'date' : 'text', inputmode: c.tipo === 'numero' ? 'decimal' : null, autocomplete: 'off'});
   inp.addEventListener('input', () => aoMudar(inp.value));
   return inp;
@@ -183,7 +216,7 @@ function campoPedido(p, c, dados) {
   const wrap = h('div', {class: 'f'});
   const desenhar = () => {
     const v = dados.campos[c.id] || '';
-    const kids = [h('label', null, c.nome, c.nivel === 'pedido+peca' ? h('span', {class: 'muted', style: 'font-weight:500'}, ' · cada peça pode ter outro') : null)];
+    const kids = [h('label', null, c.nome)];
     if (c.tipo === 'lista') {
       kids.push(h('div', {class: 'chips'}, c.opcoes.filter(o => !o.arquivado).map(o => btn('chip' + (v === o.id ? ' on' : ''), o.nome, () => { dados.campos[c.id] = v === o.id ? '' : o.id; desenhar(); })),
         btn('chip', '+', async () => {
@@ -209,13 +242,13 @@ function vForm() {
   if (!F) { setTimeout(() => go('pedidos')); return []; }
   const editar = !!F.id, L = F.linhas;
   const camposPed = camposAtivos(p).filter(c => c.nivel !== 'peca');
-  const camposPc = camposAtivos(p).filter(c => c.nivel !== 'pedido');
+  const camposPc = camposAtivos(p).filter(c => c.nivel === 'peca');
   const erro = h('div', {class: 'card warn', hidden: true, style: 'white-space:pre-line'});
   const linhasBox = h('div', {class: 'lines'});
   const focarLinha = (i, campo) => setTimeout(() => { const el = linhasBox.querySelector(`[data-l="${i}"][data-c="${campo}"]`); if (el) el.focus(); }, 30);
   const novaLinha = () => { L.push(linhaVazia(L[L.length - 1])); desenharLinhas(); focarLinha(L.length - 1, editar ? 'pn' : 'ipo'); };
   const preencher = (ln, cat) => {
-    ln.pn = cat.pn; ln.nome = cat.nome; ln.campos = clone(cat.campos || {}); ln.auto = true;
+    ln.pn = cat.pn; ln.nome = cat.nome; ln.campos = clone(cat.campos || {}); ln.auto = true; ln.segue = false;
     ln.tarefas = (cat.tarefas || []).filter(t => { const e = equipaDe(p, t.equipa); return e && !e.arquivada; })
       .map(t => ({equipa: t.equipa, ops: t.ops.filter(o => { const x = pessoaDe(p, o); return x && !x.arquivada && x.equipa === t.equipa; }), qtyPropria: false}));
   };
@@ -224,7 +257,9 @@ function vForm() {
     el.addEventListener('input', () => { if (campo === 'qty') el.value = el.value.replace(/\D/g, ''); ln[campo] = el.value; });
     return el;
   };
+  const seguir = () => { for (let i = 1; i < L.length; i++) if (L[i].segue) L[i].tarefas = clone(L[i - 1].tarefas); };
   const desenharLinhas = () => {
+    seguir();
     linhasBox.replaceChildren(...L.map((ln, i) => {
       const n = i + 1;
       const pn = entrada(ln, i, 'pn', {placeholder: 'Part-Number', 'aria-label': `Part-Number da linha ${n}`});
@@ -251,7 +286,7 @@ function vForm() {
       const qty = entrada(ln, i, 'qty', {class: 'in num', placeholder: 'QTY', inputmode: 'numeric', 'aria-label': `Quantidade da linha ${n}`, style: 'max-width:none'});
       qty.addEventListener('keydown', e => { if (e.key === 'Enter' && i === L.length - 1) { e.preventDefault(); e.stopPropagation(); novaLinha(); } });
       const tirar = L.length > 1 ? btn('icon', svg(ICON.x, 16), () => { L.splice(i, 1); desenharLinhas(); }, {'aria-label': `Retirar a linha ${n}`, title: 'Retirar esta linha'}) : h('span');
-      const extras = camposPc.map(c => h('div', {class: 'f', style: 'margin:0'}, h('label', null, c.nome), campoInput(p, c, ln.campos[c.id], v => { ln.campos[c.id] = v; }, {excecao: c.nivel === 'pedido+peca'})));
+      const extras = camposPc.map(c => h('div', {class: 'f', style: 'margin:0'}, h('label', null, c.nome), campoInput(p, c, ln.campos[c.id], v => { ln.campos[c.id] = v; }, {})));
       return h('div', {class: 'line'},
         h('div', {class: 'line-top' + (editar ? '' : ' c5')},
           editar ? null : entrada(ln, i, 'ipo', {placeholder: 'Nº IPO', 'aria-label': `Número da IPO da linha ${n}`}),
@@ -259,7 +294,9 @@ function vForm() {
           h('div', {class: 'wide'}, entrada(ln, i, 'nome', {placeholder: 'Sub-peça (nome)', 'aria-label': `Nome da linha ${n}`})), qty, tirar),
         ln.auto ? h('div', {class: 'auto'}, '✓ preenchido da última vez — confirme a quantidade') : null,
         extras.length ? h('div', {class: 'row', style: 'align-items:flex-end'}, extras.map(x => h('div', {style: 'flex:1;min-width:150px;max-width:260px'}, x))) : null,
-        escolhaEquipas(p, ln.tarefas));
+        i > 0 && ln.segue && !editar ? h('div', {class: 'eq-segue'}, '↳ Equipas e pessoas iguais às da linha de cima ', btn('link', 'mudar', () => { ln.segue = false; desenharLinhas(); }, {'aria-label': `Mudar as equipas da linha ${n}`}))
+          : [h('div', {class: 'eq-lbl'}, 'Equipas e pessoas'), escolhaEquipas(p, ln.tarefas, () => { if (L.slice(i + 1).some(x => x.segue)) desenharLinhas(); },
+            {pn: () => ln.pn, titulo: () => [ln.ipo || F.ipo, ln.pn].filter(Boolean).join(' · ')})]);
     }));
   };
   desenharLinhas();
@@ -277,6 +314,7 @@ function vForm() {
       salvar(); UI.form = null; toast('IPO guardada.'); go('pedido', {pedido: r.ok.id});
       return;
     }
+    seguir();
     const usadas = L.filter(ln => ln.ipo.trim() || ln.pn.trim() || ln.nome.trim() || ln.qty);
     if (!usadas.length) { mostrarErro('Escreva pelo menos uma IPO.'); return; }
     const erros = [], vistos = new Map();
@@ -317,7 +355,7 @@ function vForm() {
     h('div', {class: 'sec'}, editar ? 'Peça' : 'IPOs (uma por linha)'),
     linhasBox,
     editar ? null : h('div', {class: 'row', style: 'margin-top:8px'}, btn('btn g sm', [svg(ICON.plus, 14), 'Mais uma IPO'], novaLinha),
-      h('span', {class: 'sub'}, 'A linha nova vem com as equipas da de cima. Os Part-Numbers já usados preenchem-se sozinhos.')),
+      h('span', {class: 'sub'}, 'A linha nova vem com as equipas e pessoas da de cima. Os Part-Numbers já usados preenchem-se sozinhos.')),
     h('div', {class: 'sec'}, editar ? 'Nota nova para a equipa (opcional)' : 'Nota para a equipa (opcional, vai em todas)'), nota,
     h('div', {style: 'height:12px'}), erro,
     h('div', {class: 'row', style: 'margin-top:12px'}, btn('btn', editar ? 'Guardar alterações' : 'Criar', guardar, {'data-acao': 'criar-pedido'}), btn('btn g', 'Cancelar', sair)));
@@ -333,23 +371,89 @@ function vForm() {
 /* ---------- Equipas e pessoas ---------- */
 function vEquipas() {
   const p = DB.plano, ativas = p.equipas.filter(e => !e.arquivada), arq = p.equipas.filter(e => e.arquivada);
-  const semEquipa = p.pessoas.filter(x => !x.arquivada && (!x.equipa || !equipaDe(p, x.equipa)));
-  const pessoaChip = x => btn('chip', x.nome, () => menuPessoa(x));
+  const vivas = p.pessoas.filter(x => !x.arquivada), q = UI.eqq || '', abre = UI.eqAbertas || (UI.eqAbertas = {});
+  const filtra = xs => q ? xs.filter(x => bate(x.nome, q)) : xs;
+  const semEquipa = vivas.filter(x => !x.equipa || !equipaDe(p, x.equipa));
+  const ipos = x => { const n = iposAbertasDe(p, x.id); return n ? (n === 1 ? '1 IPO' : `${n} IPOs`) : '—'; };
+  const linhaP = (x, cor, extra) => h('div', {class: 'eq-prow'},
+    btn('eq-pbody', [avatar(x.nome, cor), h('b', null, x.nome), h('small', null, ipos(x))], () => fichaPessoa(x), {'data-pessoa': x.nome}), extra || null);
   const cartao = e => {
-    const ps = p.pessoas.filter(x => !x.arquivada && x.equipa === e.id), ab = trabalhoAberto(p, e.id), tpu = tempoPorUnidade(p, e.id);
-    return h('div', {class: 'card', style: e.arquivada ? 'opacity:.65' : null},
-      h('div', {class: 'row'}, h('span', {class: 'dot', style: `--c:${e.cor};width:14px;height:14px`}), h('b', {style: 'font-size:17px'}, e.nome), e.arquivada ? h('span', {class: 'st ipo'}, 'Arquivada') : null, h('span', {class: 'spacer'}),
+    const todas = p.pessoas.filter(x => (e.arquivada || !x.arquivada) && x.equipa === e.id).sort((a, b) => a.nome.localeCompare(b.nome, 'pt'));
+    const ps = filtra(todas), tpu = tempoPorUnidade(p, e.id);
+    const nIpos = new Set(); for (const ped of p.pedidos) if (ped.estadoIpo !== 'fechada') for (const pc of ped.pecas) if (pc.tarefas.some(t => t.equipa === e.id && t.estado !== 'concluido')) nIpos.add(ped.id);
+    if (q && !ps.length && !bate(e.nome, q)) return null;
+    const mostrar = q || abre[e.id] ? ps : ps.slice(0, 4);
+    return h('div', {class: 'eq-team', style: `--c:${e.cor}`, 'data-equipa': e.nome},
+      h('div', {class: 'eq-top'}, h('span', {class: 'dot', style: 'width:12px;height:12px'}), h('b', null, e.nome), e.arquivada ? h('span', {class: 'st ipo'}, 'Arquivada') : null, h('span', {class: 'spacer'}),
         btn('icon', svg(ICON.dots, 18), () => menuEquipa(e), {'aria-label': `Opções da ${e.nome}`})),
-      h('div', {class: 'sub', style: 'margin:4px 0 10px'}, `${ps.length} pessoa(s) · ${ab.pecas ? `${ab.pecas} peça(s) abertas` : 'sem trabalho aberto'}${tpu ? ` · ${tpu.toFixed(1).replace('.', ',')} min/un.` : ''}`),
-      h('div', {class: 'chips'}, ps.map(pessoaChip), !e.arquivada ? btn('chip', [svg(ICON.plus, 13), 'Pessoa'], () => novaPessoa(e.id)) : null));
+      h('div', {class: 'eq-stats'}, [[todas.length, todas.length === 1 ? 'pessoa' : 'pessoas'], [nIpos.size, nIpos.size === 1 ? 'IPO aberta' : 'IPOs abertas'], [tpu ? tpu.toFixed(1).replace('.', ',') : '—', 'min/un.']]
+        .map(([n, t]) => h('div', null, h('b', null, String(n)), h('small', null, t)))),
+      ps.length ? h('div', {class: 'eq-people'}, mostrar.map(x => linhaP(x, e.cor)))
+        : h('div', {class: 'eq-vazio'}, todas.length ? 'Ninguém com esse nome.' : 'Ainda sem pessoas. O trabalho fica "por pegar" e qualquer pessoa da equipa pode pegá-lo.'),
+      !q && ps.length > 4 ? btn('eq-mais', abre[e.id] ? 'Mostrar menos ▴' : `Ver todas (${ps.length}) ▾`, () => { abre[e.id] = !abre[e.id]; render(); }) : null,
+      e.arquivada ? null : btn('eq-add', [svg(ICON.plus, 14), 'Adicionar pessoas'], () => adicionarPessoas(e.id), {'data-acao': 'add-pessoas'}));
   };
-  return [h('div', {class: 'hd'}, h('h1', null, 'Equipas'), btn('btn', [svg(ICON.plus, 16), 'Nova equipa'], novaEquipa)),
-    h('div', {class: 'sub', style: 'margin:-6px 0 14px'}, 'Toque numa pessoa para a renomear, mudar de equipa ou arquivar. As pessoas aparecem no "Quem és?" do telemóvel depois de "Enviar plano".'),
-    h('div', {class: 'grid2'}, ativas.map(cartao)),
-    semEquipa.length ? [h('div', {class: 'sec'}, 'Sem equipa'), h('div', {class: 'chips'}, semEquipa.map(pessoaChip))] : null,
-    h('div', {class: 'row', style: 'margin-top:14px'}, btn('btn g sm', [svg(ICON.plus, 14), 'Pessoa sem equipa'], () => novaPessoa(null))),
-    arq.length ? [h('div', {class: 'sec'}, 'Arquivadas'), h('div', {class: 'grid2'}, arq.map(cartao))] : null,
-    p.pessoas.some(x => x.arquivada) ? [h('div', {class: 'sec'}, 'Pessoas arquivadas'), h('div', {class: 'chips'}, p.pessoas.filter(x => x.arquivada).map(pessoaChip))] : null];
+  const sem = filtra(semEquipa), arqP = filtra(p.pessoas.filter(x => x.arquivada));
+  const nArq = arq.length + arqP.length;
+  const caixa = h('input', {class: 'in', type: 'search', placeholder: 'Procurar pessoa…', 'aria-label': 'Procurar pessoa', value: q, style: 'border-radius:999px;max-width:340px'});
+  caixa.addEventListener('input', () => { UI.eqq = caixa.value; render(); const c = document.querySelector('[aria-label="Procurar pessoa"]'); if (c) { c.focus(); c.setSelectionRange(c.value.length, c.value.length); } });
+  return [h('div', {class: 'hd'}, h('h1', null, 'Equipas'), h('span', {class: 'sub'}, `${ativas.length} equipa${ativas.length === 1 ? '' : 's'} · ${vivas.length} pessoa${vivas.length === 1 ? '' : 's'}`), h('span', {class: 'spacer'}),
+      btn('btn', [svg(ICON.plus, 16), 'Nova equipa'], novaEquipa)),
+    h('div', {class: 'row', style: 'margin:-4px 0 14px'}, caixa),
+    h('div', {class: 'eq-grid'}, ativas.map(cartao),
+      sem.length || !q ? h('div', {class: 'eq-team sem', style: '--c:var(--mu)'},
+        h('div', {class: 'eq-top'}, h('b', null, 'Sem equipa'), h('span', {class: 'sub'}, `${semEquipa.length}`)),
+        sem.length ? h('div', {class: 'eq-people'}, sem.map(x => linhaP(x, 'var(--mu)', btn('eq-por', 'Pôr numa equipa', () => porNumaEquipa(x))))) : h('div', {class: 'eq-vazio'}, 'Toda a gente tem equipa.'),
+        btn('eq-add', [svg(ICON.plus, 14), 'Pessoa sem equipa'], () => adicionarPessoas(null))) : null),
+    nArq ? h('details', {class: 'eq-arq', open: UI.eqArq || q ? true : null, ontoggle: ev => { UI.eqArq = ev.target.open; }},
+      h('summary', null, `Arquivadas (${[arq.length ? `${arq.length} equipa${arq.length === 1 ? '' : 's'}` : '', arqP.length ? `${arqP.length} pessoa${arqP.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ')})`),
+      arq.length ? h('div', {class: 'eq-grid'}, arq.map(cartao)) : null,
+      arqP.length ? h('div', {class: 'eq-people', style: 'margin-top:8px'}, arqP.map(x => linhaP(x, equipaDe(p, x.equipa) ? equipaDe(p, x.equipa).cor : 'var(--mu)'))) : null) : null,
+    h('div', {class: 'sub', style: 'margin-top:14px'}, 'As pessoas aparecem no "Quem és?" do telemóvel depois de "Enviar plano".')];
+}
+// ficha da pessoa: números da semana, mudar de equipa, renomear, ver o histórico, arquivar
+function fichaPessoa(x) {
+  const p = DB.plano, e = equipaDe(p, x.equipa), cor = e ? e.cor : 'var(--mu)', n = iposAbertasDe(p, x.id);
+  const sem = producao(p, inicioPeriodo('semana')).porPessoa[x.id] || {un: 0, min: 0};
+  const mud = patch => { close(); mudar(pl => editarPessoa(pl, x.id, patch, eu()), 'Guardado.'); };
+  const close = openSheet([
+    h('div', {class: 'row', style: 'gap:12px;align-items:center'}, avatar(x.nome, cor, 'enorme'), h('div', null, h('h3', {style: 'margin:0'}, x.nome),
+      h('div', {class: 'sub'}, `${e ? e.nome : 'Sem equipa'} · ${n === 1 ? '1 IPO aberta' : `${n} IPOs abertas`}${x.arquivada ? ' · arquivada' : ''}`))),
+    h('div', {class: 'sec', style: 'margin-top:6px'}, 'Esta semana'),
+    h('div', {class: 'eq-stats caixa'}, [[String(sem.un), 'unidades'], [sem.min ? fmtTempo(sem.min) : '—', 'tempo'], [sem.un && sem.min ? (sem.min / sem.un).toFixed(1).replace('.', ',') : '—', 'min/un.']]
+      .map(([v, t]) => h('div', null, h('b', null, v), h('small', null, t)))),
+    x.arquivada ? null : [h('div', {class: 'sec'}, 'Equipa'),
+      h('div', {class: 'chips'}, p.equipas.filter(q => !q.arquivada).map(q => h('button', {type: 'button', class: 'chip' + (q.id === x.equipa ? ' on' : ''), 'aria-pressed': q.id === x.equipa ? 'true' : 'false',
+        onclick: () => { if (q.id !== x.equipa) mud({equipa: q.id}); }}, h('span', {class: 'dot', style: `--c:${q.cor}`}), ' ', q.nome)),
+        h('button', {type: 'button', class: 'chip' + (!e ? ' on' : ''), onclick: () => { if (e) mud({equipa: null}); }}, 'Sem equipa'))],
+    h('div', {class: 'stack', style: 'margin-top:12px;gap:8px'},
+      btn('btn g block', 'Renomear', async () => { close(); const nn = await askText({title: 'Renomear', value: x.nome}); if (nn && nn.trim()) mudar(pl => editarPessoa(pl, x.id, {nome: nn}, eu()), 'Guardado.'); }),
+      btn('btn g block', 'Ver o que fez (Histórico)', () => { close(); Object.assign(UI.hist, {q: '', pessoa: x.id, equipa: '', de: '', ate: '', tipo: '', n: 200}); go('historico'); }, {'data-acao': 'ver-historico'}),
+      x.arquivada ? btn('btn g block', 'Reativar', () => mud({arquivada: false}))
+        : btn('btn red block', 'Arquivar', async () => { close(); if (await ask({title: `Arquivar ${x.nome}?`, text: 'Deixa de aparecer no "Quem és?" e nas escolhas. O trabalho fica guardado; pode reativar quando quiser.', ok: 'Arquivar', danger: true})) mudar(pl => editarPessoa(pl, x.id, {arquivada: true}, eu()), 'Pessoa arquivada.'); }))]);
+}
+async function porNumaEquipa(x) {
+  const e = await choose(`Equipa de ${x.nome}`, null, DB.plano.equipas.filter(e => !e.arquivada).map(e => ({label: e.nome, value: e.id})));
+  if (e) mudar(pl => editarPessoa(pl, x.id, {equipa: e}, eu()), 'Guardado.');
+}
+// várias pessoas de uma vez: um nome por linha
+function adicionarPessoas(equipa) {
+  const p = DB.plano, existe = new Set(p.pessoas.map(x => semAcentos(x.nome)));
+  const ta = h('textarea', {class: 'in', rows: 6, placeholder: 'Um nome por linha\nex.: Tiago Silva\nAna Costa', 'aria-label': 'Nomes, um por linha', style: 'resize:vertical;min-height:140px'});
+  const info = h('div', {class: 'sub'}), ok = btn('btn', 'Adicionar', () => {
+    const r = mudar(pl => addPessoas(pl, ta.value.split('\n'), equipa, eu()));
+    if (r) { close(); toast(r.length === 1 ? 'Pessoa adicionada.' : `${r.length} pessoas adicionadas.`); }
+  }, {'data-acao': 'add-pessoas-ok'});
+  const contar = () => {
+    const nomes = ta.value.split('\n').map(x => x.trim()).filter(Boolean), vistos = new Set();
+    let novos = 0, rep = 0; for (const n of nomes) { const k = semAcentos(n); if (existe.has(k) || vistos.has(k)) rep++; else { novos++; vistos.add(k); } }
+    info.textContent = nomes.length ? `${novos} pessoa${novos === 1 ? '' : 's'} nova${novos === 1 ? '' : 's'} · ${rep ? `${rep} repetida${rep === 1 ? '' : 's'} (fica${rep === 1 ? '' : 'm'} de fora)` : 'nenhuma repetida'}` : 'Escreva um nome por linha.';
+    ok.textContent = novos ? `Adicionar ${novos}` : 'Adicionar'; ok.disabled = !novos;
+  };
+  ta.addEventListener('input', contar);
+  const close = openSheet([h('h3', null, equipa ? `Adicionar pessoas à ${nomeEquipa(p, equipa)}` : 'Pessoas sem equipa'), ta, info,
+    h('div', {class: 'row'}, btn('btn g', 'Cancelar', () => close()), ok)]);
+  contar();
 }
 async function novaEquipa() {
   const n = await askText({title: 'Nova equipa', placeholder: 'Nome (ex.: Corte)'}); if (!n || !n.trim()) return;
@@ -372,24 +476,6 @@ async function menuEquipa(e) {
   }
   if (v === 'reativar') mudar(p => arquivarEquipa(p, e.id, false, eu()), 'Equipa reativada.');
 }
-async function novaPessoa(equipa) {
-  const n = await askText({title: equipa ? `Nova pessoa na ${nomeEquipa(DB.plano, equipa)}` : 'Nova pessoa', placeholder: 'Nome'}); if (!n || !n.trim()) return;
-  mudar(p => addPessoa(p, {nome: n, equipa}, eu()), 'Pessoa adicionada.');
-}
-async function menuPessoa(x) {
-  const p = DB.plano;
-  const v = await choose(x.nome, x.equipa ? nomeEquipa(p, x.equipa) : 'Sem equipa', [{label: 'Renomear', value: 'nome'}, {label: 'Mudar de equipa', value: 'eq'},
-    x.arquivada ? {label: 'Reativar', value: 'reativar'} : {label: 'Arquivar', sub: 'Deixa de aparecer no "Quem és?". O trabalho dela fica guardado.', value: 'arquivar'}]);
-  if (!v) return;
-  if (v === 'nome') { const n = await askText({title: 'Renomear', value: x.nome}); if (n && n.trim()) mudar(pl => editarPessoa(pl, x.id, {nome: n}, eu()), 'Guardado.'); }
-  if (v === 'eq') {
-    const e = await choose(`Equipa de ${x.nome}`, null, [...p.equipas.filter(e => !e.arquivada).map(e => ({label: e.nome, value: e.id})), {label: 'Sem equipa', value: '-'}]);
-    if (e) mudar(pl => editarPessoa(pl, x.id, {equipa: e === '-' ? null : e}, eu()), 'Guardado.');
-  }
-  if (v === 'arquivar') mudar(pl => editarPessoa(pl, x.id, {arquivada: true}, eu()), 'Pessoa arquivada.');
-  if (v === 'reativar') mudar(pl => editarPessoa(pl, x.id, {arquivada: false}, eu()), 'Pessoa reativada.');
-}
-
 /* ---------- Campos do pedido ---------- */
 function vCampos() {
   const p = DB.plano;

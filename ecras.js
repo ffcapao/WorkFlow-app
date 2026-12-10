@@ -179,7 +179,7 @@ function registar(pedidoId, pecaId, tarefaId, jaAjuda) {
     h('div', {class: 'lbl'}, 'Nota (opcional; todos podem ver)'), nota,
     h('div', {class: 'sub'}, `Fica registado: ${pessoa.nome} · ${quando(agora())}`), erro,
     h('div', {class: 'row'}, btn('btn g', 'Cancelar', () => close()), btn('btn', 'Guardar', async () => {
-      const e = novaEntrada(pessoa, {pedido: pedido.id, peca: peca.id, tarefa: tarefa.id}, {qtd, tempo: tempoMin(), estado: estado !== tarefa.estado ? estado : null, nota: nota.value.trim()});
+      const e = novaEntrada(pessoa, {pedido: pedido.id, peca: peca.id, tarefa: tarefa.id}, {qtd, tempo: tempoMin(), estado: estado !== tarefa.estado ? estado : null, nota: nota.value.trim(), ts: tsDepois(tarefa, agora())});
       if (estado === 'feito' && tarefa.estado !== 'feito') e.estado = 'feito';
       const msg = validarEntrada(p, e);
       if (msg) { erro.textContent = msg; return; }

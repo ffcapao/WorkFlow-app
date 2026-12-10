@@ -17,7 +17,7 @@ const ESTADOS_IPO = [{id: 'aberta', nome: 'Aberta'}, {id: 'fechada', nome: 'Fech
 const ESTADO_IPO_NOME = Object.fromEntries(ESTADOS_IPO.map(e => [e.id, e.nome]));
 const CORES_EQUIPA = ['#38bdf8', '#f59e0b', '#a78bfa', '#34d399', '#f472b6', '#fb7185', '#a3e635', '#22d3ee', '#e879f9', '#fbbf24'];
 const TIPOS_CAMPO = [{id: 'texto', nome: 'Texto'}, {id: 'lista', nome: 'Lista de opções'}, {id: 'numero', nome: 'Número'}, {id: 'data', nome: 'Data'}];
-const NIVEIS_CAMPO = [{id: 'pedido', nome: 'No pedido (um valor para todas as peças)'}, {id: 'peca', nome: 'Em cada peça'}];   // 'pedido+peca' (exceções por peça) deixou de existir: ver migrarCampos
+const NIVEIS_CAMPO = [{id: 'pedido', nome: 'Igual em todas as IPOs (em cima)'}, {id: 'peca', nome: 'Em cada IPO (na linha)'}];   // 'pedido+peca' (exceções por peça) deixou de existir: ver migrarCampos
 
 /* ---------- utilitários ---------- */
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 9); }
@@ -41,12 +41,12 @@ function nomeLivre(lista, nome, excetoId) {
 function camposIniciais() {
   return [
     {id: 'celula', nome: 'Célula', tipo: 'texto', nivel: 'pedido', opcoes: [], arquivado: false},
-    {id: 'tipo', nome: 'Tipo de produto', tipo: 'lista', nivel: 'pedido', opcoes: [
+    {id: 'tipo', nome: 'Tipo de produto', tipo: 'lista', nivel: 'peca', opcoes: [
       {id: 'prepreg', nome: 'Pré-preg', arquivado: false}, {id: 'seco', nome: 'Seco', arquivado: false}, {id: 'kit', nome: 'Kit', arquivado: false}], arquivado: false}
   ];
 }
 function planoVazio() {
-  return {v: WF_VERSAO, rev: 0, equipas: [], pessoas: [], chefes: [], campos: camposIniciais(), pedidos: [], hist: [], aplicados: []};
+  return {v: WF_VERSAO, rev: 0, equipas: [], pessoas: [], chefes: [], campos: camposIniciais(), pedidos: [], hist: [], aplicados: [], migr: {tipoLinha: true}};
 }
 function equipasIniciais(p, autor) {
   ['ZUND', 'Laser', 'Prep'].forEach(n => addEquipa(p, {nome: n}, autor));
@@ -85,6 +85,21 @@ function migrarCampos(p) {
     for (const ped of p.pedidos || []) {
       const vals = (ped.pecas || []).map(pc => pc.campos && pc.campos[c.id]).filter(v => v != null && v !== '');
       if (ped.pecas.length === 1 && vals.length) { ped.campos = ped.campos || {}; ped.campos[c.id] = vals[0]; delete ped.pecas[0].campos[c.id]; }
+    }
+  }
+  // workflow-v15: o Tipo de produto passa a preencher-se em cada IPO (na linha). Só uma vez (p.migr.tipoLinha):
+  // se depois o chefe o puser outra vez "em cima", fica como ele escolheu.
+  p.migr = p.migr || {};
+  if (!p.migr.tipoLinha) {
+    p.migr.tipoLinha = true; n++;
+    const c = p.campos.find(x => x.id === 'tipo');
+    if (c && c.nivel === 'pedido') {
+      c.nivel = 'peca';
+      for (const ped of p.pedidos || []) {
+        const v = ped.campos && ped.campos.tipo; if (v == null || v === '') continue;
+        for (const pc of ped.pecas || []) { pc.campos = pc.campos || {}; if (pc.campos.tipo == null || pc.campos.tipo === '') pc.campos.tipo = v; }
+        delete ped.campos.tipo;
+      }
     }
   }
   return n;
@@ -432,6 +447,13 @@ function novaEntrada(pessoa, ids, dados) {
   return Object.assign({id: uid(), ts: agora(), tipo: 'trabalho', pessoa: {id: pessoa.id, nome: pessoa.nome}, pedido: ids.pedido, peca: ids.peca || null, tarefa: ids.tarefa || null,
     qtd: 0, tempo: 0, estado: null, nota: ''}, dados);
 }
+// hora de um registo novo: nunca antes do que o telemóvel já via nessa tarefa (um relógio atrasado
+// poria uma correção −1 antes do trabalho que corrige e o chefe, que junta por ordem de hora, perdia-a)
+function tsDepois(tarefa, ts) {
+  let m = ts || agora();
+  for (const x of [...tarefa.regs.map(g => g.ts), tarefa.estadoTs]) if (x && x >= m) m = new Date(Date.parse(x) + 1000).toISOString();
+  return m;
+}
 function validarEntrada(p, e) {
   if (e.tipo === 'nota') return String(e.nota || '').trim() ? null : 'Escreva a nota.';
   if (e.tipo === 'ipo') {
@@ -632,5 +654,5 @@ function dataHora(iso) {
 if (typeof module !== 'undefined') module.exports = {WF_VERSAO, ESTADOS, ESTADO_NOME, ESTADOS_IPO, CORES_EQUIPA, uid, agora, clone, bate, fmtTempo, planoVazio, equipasIniciais,
   addEquipa, editarEquipa, arquivarEquipa, trabalhoAberto, addPessoa, editarPessoa, addCampo, editarCampo, addOpcao, editarOpcao, moverCampo, valorCampo, textoCampo,
   criarPedido, editarPedido, apagarPedido, dadosDoPedido, corrigirTarefa, addNota, estadoPeca, estadoPedido, progressoPedido, tempoPorUnidade, tarefasDaPessoa, podeRegistar, migrarCampos, pessoasNoPN, iposAbertasDe, addPessoas, podeFecharIpo, producao, fechadaEm, paraArquivar, arquivarIpos,
-  novaEntrada, validarEntrada, aplicarEntrada, planoComEntradas, receberTrabalho, atualizarCatalogo, doCatalogo, sugestoesCatalogo, valoresUsados,
+  novaEntrada, tsDepois, validarEntrada, aplicarEntrada, planoComEntradas, receberTrabalho, atualizarCatalogo, doCatalogo, sugestoesCatalogo, valoresUsados,
   ficheiroPlano, ficheiroTrabalho, ficheiroCopia, lerFicheiro, linhasExcel, TIPOS_HIST, tipoHist, agruparHist, resumoGrupo, achar, pessoaDe, equipaDe};

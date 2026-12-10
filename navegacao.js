@@ -11,6 +11,7 @@ function pessoaAtual() { const p = planoAtual(); return p && DB.pessoa ? pessoaD
 function eu() { if (DB.modo === 'chefe') { const c = chefeAtual(); return c ? {id: c.id, nome: c.nome} : null; } const x = pessoaAtual(); return x ? {id: x.id, nome: x.nome} : null; }
 
 function go(view, params) {
+  if (view !== UI.view) UI.eqq = '';   // a pesquisa de pessoas não fica presa ao sair de Equipas
   Object.assign(UI, {view, pedido: null, foco: null}, params || {});
   window.scrollTo(0, 0);
   render(true);

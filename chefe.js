@@ -30,9 +30,22 @@ function inicioPeriodo(per) {
 const minUn = (min, un) => (un && min ? `${(min / un).toFixed(1).replace('.', ',')} min/un.` : '');
 function cartaoProducao(p) {
   const per = UI.prodPer || 'semana', r = producao(p, inicioPeriodo(per));
-  const eqs = p.equipas.filter(e => r.porEquipa[e.id] || !e.arquivada);
-  const pessoas = Object.values(r.porPessoa).sort((a, b) => b.un - a.un || b.min - a.min);
-  const linha = (cab, un, min, extra) => h('div', {class: 'row', style: 'min-height:30px'}, cab, h('span', {class: 'spacer'}), h('b', {class: 'nw'}, `${fmt(un)} un.`), h('span', {class: 'sub nw', style: 'min-width:64px;text-align:right'}, min ? fmtTempo(min) : '—'), extra);
+  const eqs = p.equipas.filter(e => r.porEquipa[e.id]).map(e => ({nome: e.nome, cor: e.cor, dot: true, ...r.porEquipa[e.id]}));
+  const pessoas = Object.entries(r.porPessoa).map(([id, x]) => { const pe = pessoaDe(p, id), e = pe && equipaDe(p, pe.equipa);
+    return {nome: pe ? pe.nome : x.nome, cor: e ? e.cor : 'var(--mu)', sub: e ? e.nome : '', un: x.un, min: x.min}; });
+  const ord = xs => xs.sort((a, b) => b.un - a.un || b.min - a.min);
+  // um painel por lado (Por equipa | Por pessoa), com as mesmas colunas e uma barra da parte de cada um nas unidades
+  const painel = (titulo, xs, chave) => {
+    const tot = Math.max(1, xs.reduce((a, x) => a + x.un, 0));
+    return h('div', {class: 'pr-pn', 'data-prod': chave},
+      h('div', {class: 'pr-tt'}, titulo, h('small', null, xs.length)),
+      h('div', {class: 'pr-l pr-cab'}, h('span', null, chave === 'equipa' ? 'Equipa' : 'Pessoa'), h('span', null, 'Unid.'), h('span', null, 'Tempo'), h('span', null, 'Ritmo')),
+      xs.map(x => h('div', {class: 'pr-l', style: `--c:${x.cor}`},
+        h('span', {class: 'pr-nm'}, x.dot ? h('span', {class: 'dot'}) : avatar(x.nome, x.cor), h('span', {class: 'pr-tx'}, h('b', null, x.nome), x.sub ? h('small', null, x.sub) : null,
+          h('small', {class: 'pr-mob'}, [x.min ? fmtTempo(x.min) : 'sem tempo', x.un && x.min ? minUn(x.min, x.un) : ''].filter(Boolean).join(' · ')))),
+        h('b', null, fmt(x.un)), h('span', null, x.min ? fmtTempo(x.min) : '—'), h('span', null, x.un && x.min ? minUn(x.min, x.un).replace(' min/un.', '') + ' min' : '—'),
+        h('i', {class: 'pr-bar', style: `width:${Math.round(100 * x.un / tot)}%`}))));
+  };
   return h('div', {class: 'card', 'data-cartao': 'producao'},
     h('div', {class: 'row'}, h('b', {style: 'font-size:16px'}, 'Produção'), h('span', {class: 'spacer'}),
       h('div', {class: 'chips'}, PERIODOS.map(([k, l]) => btn('chip' + (per === k ? ' on' : ''), l, () => { UI.prodPer = k; render(); })))),
@@ -40,12 +53,8 @@ function cartaoProducao(p) {
       h('div', {class: 'kpi'}, h('b', null, fmt(r.un)), h('span', null, 'unidades feitas')),
       h('div', {class: 'kpi'}, h('b', null, fmt(r.fechadas)), h('span', null, 'IPOs fechadas')),
       h('div', {class: 'kpi'}, h('b', null, r.min ? fmtTempo(r.min) : '0 min'), h('span', null, 'tempo registado'))),
-    r.registos ? h('div', {class: 'grid2'},
-      h('div', null, h('div', {class: 'sec', style: 'margin-top:6px'}, 'Por equipa'), eqs.filter(e => r.porEquipa[e.id]).map(e => {
-        const x = r.porEquipa[e.id];
-        return linha(h('span', {class: 'row', style: 'gap:8px'}, h('span', {class: 'dot', style: `--c:${e.cor}`}), h('b', null, e.nome)), x.un, x.min, h('span', {class: 'sub nw', style: 'min-width:86px;text-align:right'}, minUn(x.min, x.un)));
-      })),
-      h('div', null, h('div', {class: 'sec', style: 'margin-top:6px'}, 'Por pessoa'), pessoas.map(x => linha(h('b', null, x.nome), x.un, x.min))))
+    r.registos || r.un ? [h('div', {class: 'pr-grid'}, painel('Por equipa', ord(eqs), 'equipa'), painel('Por pessoa', ord(pessoas), 'pessoa')),
+      h('div', {class: 'sub', style: 'margin-top:8px'}, 'Ritmo = minutos por unidade. A barra mostra a parte de cada um nas unidades feitas.')]
       : h('div', {class: 'muted small', style: 'margin-top:6px'}, 'Nenhum registo de trabalho neste período.'));
 }
 function vPainel() {
@@ -135,7 +144,7 @@ function vPedidos() {
 /* ---------- Novas IPOs / Editar IPO ---------- */
 // Cada IPO é uma peça (um Part-Number com a sua QTY). No "Novas IPOs" cada linha é uma IPO; os campos de cima são comuns a todas.
 // segue = a linha usa as mesmas equipas e pessoas da de cima (até se tocar em "mudar" ou o catálogo a preencher)
-function linhaVazia(antes) { return {ipo: '', pecaId: null, pn: '', nome: '', qty: '', campos: {}, tarefas: antes ? clone(antes.tarefas) : [], auto: false, segue: !!antes}; }
+function linhaVazia(antes) { return {ipo: '', pecaId: null, pn: '', nome: '', qty: '', campos: antes ? clone(antes.campos) : {}, tarefas: antes ? clone(antes.tarefas) : [], auto: false, segue: !!antes}; }
 function abrirForm(pedidoId, duplicar) {
   const p = DB.plano, ped = pedidoId ? pedidoDe(p, pedidoId) : null;
   let F;
@@ -295,13 +304,28 @@ function vForm() {
       const qty = entrada(ln, i, 'qty', {class: 'in num', placeholder: 'QTY', inputmode: 'numeric', 'aria-label': `Quantidade da linha ${n}`, style: 'max-width:none'});
       qty.addEventListener('keydown', e => { if (e.key === 'Enter' && i === L.length - 1) { e.preventDefault(); e.stopPropagation(); novaLinha(); } });
       const tirar = L.length > 1 ? btn('icon', svg(ICON.x, 16), () => { L.splice(i, 1); desenharLinhas(); }, {'aria-label': `Retirar a linha ${n}`, title: 'Retirar esta linha'}) : h('span');
-      const extras = camposPc.map(c => h('div', {class: 'f', style: 'margin:0'}, h('label', null, c.nome), campoInput(p, c, ln.campos[c.id], v => { ln.campos[c.id] = v; }, {})));
+      const listas = camposPc.filter(c => c.tipo === 'lista');
+      const extras = camposPc.filter(c => c.tipo !== 'lista').map(c => h('div', {class: 'f', style: 'margin:0'}, h('label', null, c.nome), campoInput(p, c, ln.campos[c.id], v => { ln.campos[c.id] = v; }, {})));
+      // listas (ex.: Tipo de produto): botões pequenos na própria linha; a linha nova vem com o valor da de cima
+      const chipsLinha = c => {
+        const v = ln.campos[c.id] || '', igual = i > 0 && v && L[i - 1].campos[c.id] === v;
+        return h('div', {class: 'lc-row', 'data-campo': c.nome}, h('span', {class: 'lc-lbl'}, c.nome),
+          c.opcoes.filter(o => !o.arquivado || o.id === v).map(o => btn('chip sm' + (v === o.id ? ' on' : ''), o.nome, () => { ln.campos[c.id] = v === o.id ? '' : o.id; desenharLinhas(); },
+            {'aria-pressed': v === o.id ? 'true' : 'false', 'aria-label': `${c.nome} ${o.nome} na linha ${n}`})),
+          btn('chip sm', '+', async () => {
+            const nm = await askText({title: `Nova opção em "${c.nome}"`, placeholder: 'Nome da opção'}); if (!nm || !nm.trim()) return;
+            const r = addOpcao(DB.plano, c.id, nm, eu()); if (r.erro) { toast(r.erro); return; }
+            salvar(); ln.campos[c.id] = r.ok.id; desenharLinhas();
+          }, {'aria-label': `Nova opção em ${c.nome}`}),
+          igual ? h('span', {class: 'lc-igual'}, '↳ igual à de cima') : null);
+      };
       return h('div', {class: 'line'},
         h('div', {class: 'line-top' + (editar ? '' : ' c5')},
           editar ? null : entrada(ln, i, 'ipo', {placeholder: 'Nº IPO', 'aria-label': `Número da IPO da linha ${n}`}),
           h('div', {class: 'sugbox'}, pn, sugl),
           h('div', {class: 'wide'}, entrada(ln, i, 'nome', {placeholder: 'Sub-peça (nome)', 'aria-label': `Nome da linha ${n}`})), qty, tirar),
         ln.auto ? h('div', {class: 'auto'}, '✓ preenchido da última vez — confirme a quantidade') : null,
+        listas.map(chipsLinha),
         extras.length ? h('div', {class: 'row', style: 'align-items:flex-end'}, extras.map(x => h('div', {style: 'flex:1;min-width:150px;max-width:260px'}, x))) : null,
         i > 0 && ln.segue && !editar ? h('div', {class: 'eq-segue'}, '↳ Equipas e pessoas iguais às da linha de cima ', btn('link', 'mudar', () => { ln.segue = false; desenharLinhas(); }, {'aria-label': `Mudar as equipas da linha ${n}`}))
           : [h('div', {class: 'eq-lbl'}, 'Equipas e pessoas'), escolhaEquipas(p, ln.tarefas, () => { if (L.slice(i + 1).some(x => x.segue)) desenharLinhas(); },
@@ -364,7 +388,7 @@ function vForm() {
     h('div', {class: 'sec'}, editar ? 'Peça' : 'IPOs (uma por linha)'),
     linhasBox,
     editar ? null : h('div', {class: 'row', style: 'margin-top:8px'}, btn('btn g sm', [svg(ICON.plus, 14), 'Mais uma IPO'], novaLinha),
-      h('span', {class: 'sub'}, 'A linha nova vem com as equipas e pessoas da de cima. Os Part-Numbers já usados preenchem-se sozinhos.')),
+      h('span', {class: 'sub'}, 'A linha nova vem com o tipo, as equipas e as pessoas da de cima. Os Part-Numbers já usados preenchem-se sozinhos.')),
     h('div', {class: 'sec'}, editar ? 'Nota nova para a equipa (opcional)' : 'Nota para a equipa (opcional, vai em todas)'), nota,
     h('div', {style: 'height:12px'}), erro,
     h('div', {class: 'row', style: 'margin-top:12px'}, btn('btn', editar ? 'Guardar alterações' : 'Criar', guardar, {'data-acao': 'criar-pedido'}), btn('btn g', 'Cancelar', sair)));

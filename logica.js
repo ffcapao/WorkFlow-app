@@ -331,6 +331,8 @@ function tarefasDaPessoa(p, pessoaId) {
   }
   return out;
 }
+// fechar a IPO: só quando todas as equipas de todas as peças concluíram
+function podeFecharIpo(ped) { return ped.pecas.length > 0 && ped.pecas.every(pc => pc.tarefas.length > 0 && pc.tarefas.every(t => t.estado === 'feito')); }
 function podeRegistar(p, pessoaId, tarefa) { const x = pessoaDe(p, pessoaId); return !!x && (tarefa.ops.includes(pessoaId) || x.equipa === tarefa.equipa); }
 
 /* ---------- entradas da equipa (trabalho e notas) ---------- */
@@ -341,6 +343,11 @@ function novaEntrada(pessoa, ids, dados) {
 }
 function validarEntrada(p, e) {
   if (e.tipo === 'nota') return String(e.nota || '').trim() ? null : 'Escreva a nota.';
+  if (e.tipo === 'ipo') {
+    const ped = pedidoDe(p, e.pedido); if (!ped) return 'Esta IPO já não existe no plano.';
+    if (e.estadoIpo === 'fechada' && !podeFecharIpo(ped)) return 'Só se pode fechar a IPO quando todas as equipas tiverem concluído.';
+    return null;
+  }
   const {tarefa} = achar(p, e.pedido, e.peca, e.tarefa);
   if (!tarefa) return 'Esta tarefa já não existe no plano.';
   if (!(e.qtd || e.tempo || e.estado || String(e.nota || '').trim())) return 'Não há nada para registar.';
@@ -354,6 +361,16 @@ function aplicarEntrada(p, e, recebidoEm) {
   if (p.aplicados.includes(e.id)) return {ja: true};
   const avisos = [];
   if (recebidoEm && Date.parse(e.ts) > Date.parse(recebidoEm) + 10 * 60000) avisos.push(`hora no futuro (${e.ts})`);
+  if (e.tipo === 'ipo') {   // a equipa fecha (ou reabre) a IPO; a app nunca a fecha sozinha
+    const ped = pedidoDe(p, e.pedido); if (!ped) return {erro: 'IPO não encontrada no plano.', motivo: 'nao_encontrada'};
+    const novo = e.estadoIpo === 'fechada' ? 'fechada' : 'aberta';
+    if (ped.estadoIpo !== novo) {
+      logH(p, e.pessoa, 'ipo', `IPO ${ped.ipo || 'sem IPO'} ${novo === 'fechada' ? 'fechada' : 'reaberta'} por ${e.pessoa.nome}`,
+        {id: 'h' + e.id, ts: e.ts, recebidoEm, alvo: {pedido: ped.id}, detalhes: [{o: 'Estado da IPO', antes: ESTADO_IPO_NOME[ped.estadoIpo], depois: ESTADO_IPO_NOME[novo]}]});
+      ped.estadoIpo = novo;
+    }
+    p.aplicados.push(e.id); return {ok: true, avisos};
+  }
   if (e.tipo === 'nota') {
     const r = addNota(p, {pedido: e.pedido, peca: e.peca, texto: e.nota, id: e.id, ts: e.ts}, e.pessoa, recebidoEm);
     if (r.erro) return {erro: r.erro, motivo: 'nao_encontrada'};
@@ -477,6 +494,6 @@ function dataHora(iso) {
 
 if (typeof module !== 'undefined') module.exports = {WF_VERSAO, ESTADOS, ESTADO_NOME, ESTADOS_IPO, CORES_EQUIPA, uid, agora, clone, bate, fmtTempo, planoVazio, equipasIniciais,
   addEquipa, editarEquipa, arquivarEquipa, trabalhoAberto, addPessoa, editarPessoa, addCampo, editarCampo, addOpcao, editarOpcao, moverCampo, valorCampo, textoCampo,
-  criarPedido, editarPedido, apagarPedido, dadosDoPedido, corrigirTarefa, addNota, estadoPeca, estadoPedido, progressoPedido, tempoPorUnidade, tarefasDaPessoa, podeRegistar,
+  criarPedido, editarPedido, apagarPedido, dadosDoPedido, corrigirTarefa, addNota, estadoPeca, estadoPedido, progressoPedido, tempoPorUnidade, tarefasDaPessoa, podeRegistar, podeFecharIpo,
   novaEntrada, validarEntrada, aplicarEntrada, planoComEntradas, receberTrabalho, atualizarCatalogo, doCatalogo, sugestoesCatalogo, valoresUsados,
   ficheiroPlano, ficheiroTrabalho, ficheiroCopia, lerFicheiro, linhasExcel, achar, pessoaDe, equipaDe};

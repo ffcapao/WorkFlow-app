@@ -106,7 +106,7 @@ function vEnviar() {
   return [h('div', {class: 'hd'}, h('h1', null, 'Enviar')),
     h('div', {class: 'card stack'}, h('b', {style: 'font-size:16px'}, 'O meu trabalho'),
       h('div', {class: 'sub'}, pend.length ? `${pend.length} registo(s) por enviar ao chefe.` : DB.ultimoEnvio ? `Tudo enviado (${quando(DB.ultimoEnvio)}).` : 'Ainda não registaste nada.'),
-      pend.length ? h('div', {class: 'tl'}, pend.slice(-5).reverse().map(e => h('div', null, h('b', null, quando(e.ts)), ' · ', e.tipo === 'nota' ? `nota: “${e.nota}”` : [e.qtd ? `${e.qtd > 0 ? '+' : ''}${e.qtd} un.` : '', e.tempo ? fmtTempo(e.tempo) : '', e.estado ? ESTADO_NOME[e.estado] : ''].filter(Boolean).join(' · ')))) : null,
+      pend.length ? h('div', {class: 'tl'}, pend.slice(-5).reverse().map(e => h('div', null, h('b', null, quando(e.ts)), ' · ', e.tipo === 'nota' ? `nota: “${e.nota}”` : e.tipo === 'ipo' ? `IPO ${e.estadoIpo === 'fechada' ? 'fechada' : 'reaberta'}` : [e.qtd ? `${e.qtd > 0 ? '+' : ''}${e.qtd} un.` : '', e.tempo ? fmtTempo(e.tempo) : '', e.estado ? ESTADO_NOME[e.estado] : ''].filter(Boolean).join(' · ')))) : null,
       btn('btn block', [svg(ICON.upload, 18), 'Enviar o meu trabalho'], enviarMeuTrabalho, {disabled: pend.length ? null : true, 'data-acao': 'enviar-trabalho'}),
       h('div', {class: 'sub'}, 'Gera um ficheiro pequeno nas Transferências; envia-o ao chefe no fim do dia.')),
     h('div', {class: 'card stack', style: 'margin-top:12px'}, h('b', {style: 'font-size:16px'}, 'Plano do chefe'),

@@ -86,11 +86,11 @@ function openSheet(content, onClose) {
   host.append(back); document.documentElement.style.overflow = 'hidden';
   return close;
 }
-function ask({title, text, ok = 'Confirmar', danger = false}) {
+function ask({title, text, ok = 'Confirmar', no = 'Cancelar', danger = false}) {
   return new Promise(res => {
     let v = false;
     const close = openSheet([h('h3', null, title), text ? h('div', {class: 'sub', style: 'white-space:pre-line;font-size:14px'}, text) : null,
-      h('div', {class: 'row'}, btn('btn g', 'Cancelar', () => close()), btn('btn ' + (danger ? 'red' : ''), ok, () => { v = true; close(); }))], () => res(v));
+      h('div', {class: 'row'}, btn('btn g', no, () => close()), btn('btn ' + (danger ? 'red' : ''), ok, () => { v = true; close(); }))], () => res(v));
   });
 }
 function askText({title, sub, value = '', placeholder = '', ok = 'Guardar', area = false, type = 'text'}) {

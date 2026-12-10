@@ -1,0 +1,198 @@
+/* WorkFlow — ecras.js
+   Ecrãs partilhados pelo chefe e pela equipa: detalhe do pedido (IPO), notas, registar trabalho (com cronómetro), corrigir (chefe) e histórico. */
+'use strict';
+
+function cronTexto(iso) {
+  const s = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 1000)), z = n => String(n).padStart(2, '0');
+  return `${Math.floor(s / 3600)}:${z(Math.floor(s / 60) % 60)}:${z(s % 60)}`;
+}
+const minutosDesde = iso => Math.max(1, Math.ceil((Date.now() - Date.parse(iso)) / 60000));
+function eDoChefe(p, autorId) { return (p.chefes || []).some(c => c.id === autorId) || (DB.chefes || []).some(c => c.id === autorId); }
+function todasNotas(p) { const out = []; for (const ped of p.pedidos) for (const n of ped.notas) out.push({ped, n}); return out; }
+function notasNovas() {
+  const p = planoAtual(); if (!p) return [];
+  const me = eu(), vistas = new Set(DB.vistas || []);
+  return todasNotas(p).filter(({n}) => !vistas.has(n.id) && (!me || n.autor !== me.id) && (DB.modo === 'chefe' ? !eDoChefe(p, n.autor) : true));
+}
+function marcarVistas(ids) {
+  const v = new Set(DB.vistas || []); let mudou = false;
+  for (const id of ids) if (!v.has(id)) { v.add(id); mudou = true; }
+  if (mudou) { DB.vistas = [...v]; try { localStorage.setItem(DB_CHAVE, JSON.stringify(DB)); } catch (e) { /* ignorar */ } }
+}
+function textoCamposPedido(p, ped) {
+  return camposAtivos(p).filter(c => c.nivel !== 'peca').map(c => [c.nome, textoCampo(p, c.id, ped.campos[c.id])]).filter(x => x[1]);
+}
+function textoCamposPeca(p, ped, pc) {
+  return camposAtivos(p).filter(c => c.nivel !== 'pedido').map(c => [c.nome, textoCampo(p, c.id, valorCampo(p, ped, pc, c.id))]).filter(x => x[1]);
+}
+const tituloPeca = pc => pc.nome || pc.pn || 'Peça';
+
+/* ---------- detalhe do pedido ---------- */
+function vPedido() {
+  const p = planoAtual(), ped = pedidoDe(p, UI.pedido), chefe = DB.modo === 'chefe';
+  const voltar = chefe ? 'pedidos' : (UI.de || 'plano');
+  const back = btn('back', [svg(ICON.back, 16), chefe ? 'Pedidos' : voltar === 'meu' ? 'O meu trabalho' : 'Plano'], () => go(voltar));
+  if (!ped) return [back, h('div', {class: 'empty'}, 'Este pedido já não existe no plano.')];
+  const me = eu(), vistas = new Set(DB.vistas || []), pessoa = chefe ? null : pessoaAtual();
+  setTimeout(() => marcarVistas(ped.notas.map(n => n.id)), 400);
+  const prog = progressoPedido(ped), est = estadoPedido(ped);
+  const camposPed = textoCamposPedido(p, ped);
+  const acoes = chefe ? h('div', {class: 'row'},
+    btn('btn g sm', [svg(ICON.edit, 16), 'Editar'], () => abrirForm(ped.id)),
+    btn('btn g sm', [svg(ICON.copy, 16), 'Duplicar'], () => abrirForm(ped.id, true)),
+    btn('btn red sm', [svg(ICON.trash, 16), 'Apagar'], async () => {
+      if (!await ask({title: `Apagar ${ped.ipo || 'este pedido'}?`, text: `${ped.pecas.length} peça(s) e todo o trabalho registado nelas deixam de aparecer no plano. Fica registado no histórico.`, ok: 'Apagar', danger: true})) return;
+      if (mudar(pl => apagarPedido(pl, ped.id, eu()), 'Pedido apagado.')) go('pedidos');
+    })) : null;
+  const notasEl = h('div', {class: 'stack'}, ped.notas.length ? ped.notas.map(n => {
+    const pc = n.peca && ped.pecas.find(x => x.id === n.peca);
+    return h('div', {class: 'nota' + (eDoChefe(p, n.autor) ? ' chefe' : '') + (!vistas.has(n.id) && (!me || n.autor !== me.id) ? ' nova' : '')},
+      h('small', null, `${n.autorNome || '?'}${eDoChefe(p, n.autor) ? ' (chefe)' : ''} · ${quando(n.ts)}${pc ? ' · ' + tituloPeca(pc) : ''}${!vistas.has(n.id) && (!me || n.autor !== me.id) ? ' · nova' : ''}`), n.texto);
+  }) : h('div', {class: 'muted small'}, 'Ainda não há notas.'));
+  return [back,
+    h('div', {class: 'hd'}, h('div', {style: 'flex:1;min-width:200px'}, h('h1', null, ped.ipo || 'Sem IPO'),
+      h('div', {class: 'row', style: 'margin-top:6px'}, h('span', {class: 'st ipo'}, ESTADO_IPO_NOME[ped.estadoIpo]), estadoTag(est),
+        h('span', {class: 'sub'}, `Criado por ${ped.criadoPorNome || '?'} · ${quando(ped.criadoEm)}`))), acoes),
+    h('div', {class: 'grid2'},
+      h('div', {class: 'card'}, h('div', {class: 'row'}, h('b', null, `${fmt(prog.feito)} de ${fmt(prog.total)} un.`), h('span', {class: 'spacer'}), h('span', {class: 'sub'}, `${prog.pct}%`)),
+        h('div', {style: 'margin:8px 0 10px'}, barra(prog.pct, est)),
+        camposPed.length ? h('div', {class: 'stack small'}, camposPed.map(([k, v]) => h('div', {class: 'row'}, h('span', {class: 'muted'}, k), h('span', {class: 'spacer'}), h('b', null, v)))) : h('div', {class: 'muted small'}, `${ped.pecas.length} peça(s)`)),
+      h('div', {class: 'card'}, h('div', {class: 'row', style: 'margin-bottom:8px'}, h('b', null, 'Notas'), h('span', {class: 'spacer'}), btn('btn g sm', [svg(ICON.note, 16), 'Escrever nota'], () => escreverNota(ped))), notasEl)),
+    h('div', {class: 'sec'}, `Peças (${ped.pecas.length})`),
+    h('div', {class: 'stack'}, ped.pecas.map(pc => cartaoPeca(p, ped, pc, chefe, pessoa)))];
+}
+function cartaoPeca(p, ped, pc, chefe, pessoa) {
+  const camposPc = textoCamposPeca(p, ped, pc);
+  const foco = UI.foco === pc.id;
+  const el = h('div', {class: 'card', style: foco ? 'border-color:var(--ac)' : null},
+    h('div', {class: 'row'}, h('div', {style: 'flex:1;min-width:160px'}, h('b', {style: 'font-size:16px'}, tituloPeca(pc)),
+      h('div', {class: 'sub'}, [pc.pn, `QTY ${fmt(pc.qty)}`, ...camposPc.map(x => x[1])].filter(Boolean).join(' · '))), estadoTag(estadoPeca(pc))),
+    h('div', {class: 'stack', style: 'margin-top:10px'}, pc.tarefas.map(t => linhaTarefa(p, ped, pc, t, chefe, pessoa))));
+  if (foco) setTimeout(() => el.scrollIntoView({block: 'center'}), 80);
+  return el;
+}
+function linhaTarefa(p, ped, pc, t, chefe, pessoa) {
+  const eq = equipaDe(p, t.equipa), minha = pessoa && podeRegistar(p, pessoa.id, t), pct = t.qty ? 100 * t.feito / t.qty : 0;
+  const cron = DB.timers && DB.timers[t.id];
+  const regs = t.regs.length ? h('details', {class: 'small'}, h('summary', {class: 'muted', style: 'cursor:pointer'}, `Quem fez o quê (${t.regs.length})`),
+    h('div', {class: 'tl', style: 'margin-top:6px'}, [...t.regs].reverse().map(r => h('div', null, h('b', null, r.pessoaNome), ` · ${quando(r.ts)}`,
+      [r.qtd ? ` · ${r.qtd > 0 ? '+' : ''}${r.qtd} un.` : '', r.tempo ? ` · ${fmtTempo(r.tempo)}` : '', r.estado ? ` · ${ESTADO_NOME[r.estado]}` : '', r.nota ? ` · “${r.nota}”` : ''].join(''))))) : null;
+  return h('div', {style: `border:1px solid var(--ln);border-radius:12px;padding:10px 12px;${minha ? 'background:color-mix(in srgb,var(--ac) 6%,transparent);border-color:color-mix(in srgb,var(--ac) 40%,transparent)' : ''}`},
+    h('div', {class: 'row'}, equipaPill(eq), minha ? h('span', {class: 'sub', style: 'color:var(--ac);font-weight:650'}, 'A tua parte') : null,
+      h('span', {class: 'sub'}, t.ops.length ? t.ops.map(o => nomePessoa(p, o)).join(' · ') : 'por pegar'), h('span', {class: 'spacer'}), estadoTag(t.estado)),
+    h('div', {class: 'row', style: 'margin-top:8px'}, h('b', {class: 'nw'}, `${fmt(t.feito)} / ${fmt(t.qty)}`), h('div', {style: 'flex:1;min-width:80px'}, barra(pct, t.estado)),
+      h('span', {class: 'sub nw'}, `${fmtTempo(t.tempo)}${t.feito && t.tempo ? ` · ${(t.tempo / t.feito).toFixed(1).replace('.', ',')} min/un.` : ''}`)),
+    cron && minha ? h('div', {class: 'sub', style: 'margin-top:6px;color:var(--ac)'}, '⏱ Cronómetro a contar: ', h('b', {'data-cron': cron}, cronTexto(cron))) : null,
+    minha || chefe ? h('div', {class: 'row', style: 'margin-top:8px'},
+      minha ? btn('btn sm', 'Registar trabalho', () => registar(ped.id, pc.id, t.id)) : null,
+      chefe ? btn('btn g sm', 'Corrigir', () => corrigir(ped.id, pc.id, t.id)) : null) : null,
+    regs);
+}
+async function escreverNota(ped) {
+  const opts = [{label: 'O pedido inteiro', value: ''}, ...ped.pecas.map(pc => ({label: tituloPeca(pc), sub: pc.pn, value: pc.id}))];
+  const alvo = ped.pecas.length ? await choose('Nota sobre…', 'Todos podem ver as notas.', opts) : '';
+  if (alvo === undefined) return;
+  const texto = await askText({title: 'Escrever nota', sub: alvo ? tituloPeca(ped.pecas.find(x => x.id === alvo)) : `${ped.ipo || 'Pedido'} (inteiro)`, area: true, placeholder: 'Ex.: falta resina', ok: 'Guardar nota'});
+  if (!texto || !texto.trim()) return;
+  if (DB.modo === 'chefe') { mudar(pl => addNota(pl, {pedido: ped.id, peca: alvo || null, texto}, eu()), 'Nota guardada. Vai no próximo "Enviar plano".'); return; }
+  const pessoa = pessoaAtual();
+  DB.entradas.push(novaEntrada(pessoa, {pedido: ped.id, peca: alvo || null}, {tipo: 'nota', nota: texto.trim()}));
+  salvar(); render(); toast('Nota guardada. Vai com o próximo "Enviar o meu trabalho".');
+}
+
+/* ---------- registar trabalho (equipa) ---------- */
+function registar(pedidoId, pecaId, tarefaId) {
+  const p = planoAtual(), {pedido, peca, tarefa} = achar(p, pedidoId, pecaId, tarefaId), pessoa = pessoaAtual();
+  if (!tarefa || !pessoa) return;
+  const falta = Math.max(0, tarefa.qty - tarefa.feito);
+  let qtd = 0, estado = tarefa.estado === 'nao' ? 'and' : tarefa.estado;
+  const qIn = h('input', {inputmode: 'numeric', value: '0', 'aria-label': 'Quantidade feita agora'});
+  const setQ = v => { qtd = Math.max(-tarefa.feito, Math.round(Number(v) || 0)); qIn.value = String(qtd); };
+  qIn.addEventListener('input', () => { const v = qIn.value.replace(/[^\d-]/g, ''); qIn.value = v; qtd = Math.max(-tarefa.feito, Number(v) || 0); });
+  const hIn = h('input', {class: 'in', inputmode: 'numeric', placeholder: '0', 'aria-label': 'Horas'}), mIn = h('input', {class: 'in', inputmode: 'numeric', placeholder: '0', 'aria-label': 'Minutos'});
+  const tempoMin = () => Math.max(0, (Number(hIn.value) || 0) * 60 + (Number(mIn.value) || 0));
+  const setTempo = m => { m = Math.max(0, Math.round(m)); hIn.value = Math.floor(m / 60) || ''; mIn.value = m % 60 || ''; };
+  const somaTempo = m => setTempo(tempoMin() + m);
+  const cron = () => DB.timers && DB.timers[tarefa.id];
+  const cronBox = h('div');
+  const desenharCron = () => {
+    const c = cron();
+    const horas = c ? (Date.now() - Date.parse(c)) / 3600000 : 0;
+    cronBox.replaceChildren(h('div', {class: 'timer'}, svg(ICON.history, 20), c ? h('b', {'data-cron': c}, cronTexto(c)) : h('b', {class: 'muted', style: 'font-size:15px;font-weight:600'}, 'Cronómetro parado'),
+      c ? btn('btn sm', [svg(ICON.stop, 14), 'Parar e usar'], () => { somaTempo(minutosDesde(c)); delete DB.timers[tarefa.id]; salvar(); desenharCron(); toast('Tempo do cronómetro passado para o registo.'); })
+        : btn('btn g sm', [svg(ICON.play, 14), 'Começar'], () => { DB.timers = DB.timers || {}; DB.timers[tarefa.id] = agora(); salvar(); desenharCron(); render(); toast('Cronómetro a contar. Pode fechar a app: continua a contar.'); })),
+      c && horas > 10 ? h('div', {class: 'banner', style: 'margin:8px 0 0'}, `O cronómetro está ligado há ${Math.floor(horas)} horas. Se se esqueceu de o parar, escreva o tempo certo à mão em baixo.`) : null,
+      c ? btn('link small', 'Descartar o cronómetro', () => { delete DB.timers[tarefa.id]; salvar(); desenharCron(); render(); }) : null);
+  };
+  desenharCron();
+  const estBtns = h('div', {class: 'estados'});
+  const desenharEstados = () => estBtns.replaceChildren(...ESTADOS.map(e => h('button', {type: 'button', class: 'st-b ' + (estado === e.id ? 'on' : ''), style: `color:var(${{nao: '--rd', and: '--ac', pausa: '--am', feito: '--gd'}[e.id]});background:color-mix(in srgb,currentColor 12%,transparent)`, onclick: () => { estado = e.id; desenharEstados(); }}, e.nome + (estado === e.id ? ' ✓' : ''))));
+  desenharEstados();
+  const nota = h('textarea', {class: 'in', placeholder: 'Ex.: falta resina', 'aria-label': 'Nota'});
+  const erro = h('div', {class: 'sub', style: 'color:var(--rd)'});
+  const close = openSheet([
+    h('div', null, h('h3', null, tituloPeca(peca)), h('div', {class: 'sub'}, `${pedido.ipo || 'Sem IPO'} · ${nomeEquipa(p, tarefa.equipa)} · feito ${fmt(tarefa.feito)} de ${fmt(tarefa.qty)}${falta ? ` · faltam ${fmt(falta)}` : ''}`)),
+    h('div', {class: 'lbl'}, 'Quantas fizeste agora?'),
+    h('div', {class: 'stp'}, btn('', '−', () => setQ(qtd - 1), {'aria-label': 'Menos um'}), qIn, btn('', '+', () => setQ(qtd + 1), {'aria-label': 'Mais um'})),
+    h('div', {class: 'chips'}, btn('chip', '+1', () => setQ(qtd + 1)), btn('chip', '+5', () => setQ(qtd + 5)), falta ? btn('chip', `+${falta} (tudo)`, () => setQ(falta)) : null),
+    h('div', {class: 'lbl'}, 'Tempo que demorou', tarefa.tempo ? h('span', {class: 'muted'}, ` (já registado: ${fmtTempo(tarefa.tempo)})`) : null),
+    cronBox,
+    h('div', {class: 'row'}, h('div', {class: 'hm'}, hIn, 'h', mIn, 'min'), h('div', {class: 'chips'}, btn('chip', '+15 min', () => somaTempo(15)), btn('chip', '+30 min', () => somaTempo(30)), btn('chip', '+1 h', () => somaTempo(60)))),
+    h('div', {class: 'lbl'}, 'Estado'), estBtns,
+    h('div', {class: 'lbl'}, 'Nota (opcional; todos podem ver)'), nota,
+    h('div', {class: 'sub'}, `Fica registado: ${pessoa.nome} · ${quando(agora())}`), erro,
+    h('div', {class: 'row'}, btn('btn g', 'Cancelar', () => close()), btn('btn', 'Guardar', async () => {
+      const e = novaEntrada(pessoa, {pedido: pedido.id, peca: peca.id, tarefa: tarefa.id}, {qtd, tempo: tempoMin(), estado: estado !== tarefa.estado ? estado : null, nota: nota.value.trim()});
+      if (estado === 'feito' && tarefa.estado !== 'feito') e.estado = 'feito';
+      const msg = validarEntrada(p, e);
+      if (msg) { erro.textContent = msg; return; }
+      if (!tarefa.ops.includes(pessoa.id)) {
+        if (!await ask({title: 'Ficas como operador?', text: `Esta peça ainda não tinha ninguém da ${nomeEquipa(p, tarefa.equipa)}. Ao registar, ficas como operador dela.`, ok: 'Sim, registar'})) return;
+      }
+      DB.entradas.push(e); salvar(); close(); render();
+      toast('Registado. Não te esqueças de "Enviar" no fim do dia.');
+    }, {'data-acao': 'guardar-registo'}))
+  ]);
+}
+
+/* ---------- corrigir (chefe) ---------- */
+function corrigir(pedidoId, pecaId, tarefaId) {
+  const p = DB.plano, {pedido, peca, tarefa} = achar(p, pedidoId, pecaId, tarefaId); if (!tarefa) return;
+  const feito = h('input', {class: 'in num', inputmode: 'numeric', value: String(tarefa.feito), 'aria-label': 'Quantidade feita'});
+  const tempo = h('input', {class: 'in num', inputmode: 'numeric', value: String(tarefa.tempo), 'aria-label': 'Tempo em minutos'});
+  const est = h('select', {class: 'in', 'aria-label': 'Estado'}, ESTADOS.map(e => h('option', {value: e.id, selected: e.id === tarefa.estado ? true : null}, e.nome)));
+  const close = openSheet([h('h3', null, `Corrigir · ${nomeEquipa(p, tarefa.equipa)}`), h('div', {class: 'sub'}, `${pedido.ipo || 'Sem IPO'} · ${tituloPeca(peca)} · QTY ${tarefa.qty}. Fica registado no histórico com o seu nome.`),
+    h('div', {class: 'f'}, h('label', null, 'Quantidade feita'), feito), h('div', {class: 'f'}, h('label', null, 'Tempo total (minutos)'), tempo), h('div', {class: 'f'}, h('label', null, 'Estado'), est),
+    h('div', {class: 'row'}, btn('btn g', 'Cancelar', () => close()), btn('btn', 'Guardar', () => { if (mudar(pl => corrigirTarefa(pl, {pedido: pedido.id, peca: peca.id, tarefa: tarefa.id}, {feito: feito.value, tempo: tempo.value, estado: est.value}, eu()), 'Corrigido.')) close(); }))]);
+}
+
+/* ---------- histórico ---------- */
+function vHistorico() {
+  const p = planoAtual(), f = UI.hist;
+  const tarefaEquipa = new Map(); for (const ped of p.pedidos) for (const pc of ped.pecas) for (const t of pc.tarefas) tarefaEquipa.set(t.id, t.equipa);
+  const pessoas = [...(p.chefes || []), ...p.pessoas];
+  let lista = [...p.hist].sort((a, b) => (a.ts < b.ts ? 1 : -1));
+  if (f.q) lista = lista.filter(e => bate(`${e.txt} ${e.autorNome} ${(e.detalhes || []).map(d => `${d.o} ${d.antes} ${d.depois}`).join(' ')}`, f.q));
+  if (f.pessoa) lista = lista.filter(e => e.autor === f.pessoa);
+  if (f.equipa) lista = lista.filter(e => e.alvo && tarefaEquipa.get(e.alvo.tarefa) === f.equipa);
+  if (f.de) lista = lista.filter(e => e.ts.slice(0, 10) >= f.de || new Date(e.ts) >= new Date(f.de + 'T00:00'));
+  if (f.ate) lista = lista.filter(e => new Date(e.ts) <= new Date(f.ate + 'T23:59:59'));
+  const total = lista.length; lista = lista.slice(0, f.n);
+  const sel = (val, lab, opts, on) => h('select', {class: 'in', 'aria-label': lab, onchange: e => { on(e.target.value); render(); }}, h('option', {value: ''}, lab), opts.map(o => h('option', {value: o.id, selected: o.id === val ? true : null}, o.nome)));
+  const q = h('input', {class: 'in q', type: 'search', placeholder: 'Procurar no histórico…', value: f.q, 'aria-label': 'Procurar no histórico'});
+  q.addEventListener('input', () => { f.q = q.value; clearTimeout(q._t); q._t = setTimeout(() => { render(); const n = document.querySelector('main .q'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); });
+  const data = (val, lab, on) => h('input', {class: 'in', type: 'date', value: val, 'aria-label': lab, title: lab, style: 'width:auto;border-radius:999px;min-height:34px;padding:4px 12px;font-size:13px', onchange: e => { on(e.target.value); render(); }});
+  return [h('div', {class: 'hd'}, h('h1', null, 'Histórico'), h('span', {class: 'sub'}, `${fmt(total)} alteração(ões)`)),
+    h('div', {class: 'tools'}, q, sel(f.pessoa, 'Todas as pessoas', pessoas, v => { f.pessoa = v; }), sel(f.equipa, 'Todas as equipas', p.equipas, v => { f.equipa = v; }),
+      data(f.de, 'Desde', v => { f.de = v; }), data(f.ate, 'Até', v => { f.ate = v; }),
+      f.q || f.pessoa || f.equipa || f.de || f.ate ? btn('link small', 'Limpar filtros', () => { Object.assign(f, {q: '', pessoa: '', equipa: '', de: '', ate: ''}); render(); }) : null),
+    lista.length ? h('div', {class: 'stack'}, lista.map(e => {
+      const estranha = e.recebidoEm && Date.parse(e.ts) > Date.parse(e.recebidoEm) + 600000;
+      const abrir = e.alvo && e.alvo.pedido && pedidoDe(p, e.alvo.pedido) ? () => go('pedido', {pedido: e.alvo.pedido, foco: e.alvo.peca, de: 'historico'}) : null;
+      return h(abrir ? 'button' : 'div', {class: 'it', type: abrir ? 'button' : null, onclick: abrir, style: 'align-items:flex-start'},
+        h('div', {class: 'tx'}, h('small', null, `${dataHora(e.ts)} · ${e.autorNome || '?'}${e.recebidoEm ? ` · chegou ao chefe ${dataHora(e.recebidoEm)}` : ''}`),
+          h('b', {style: 'font-weight:600;font-size:14.5px'}, e.txt),
+          (e.detalhes || []).length ? h('small', null, e.detalhes.map(d => `${d.o}: ${d.antes || '—'} → ${d.depois || '—'}`).join(' · ')) : e.antes != null ? h('small', null, `${e.antes} → ${e.depois}`) : null,
+          estranha ? h('small', {style: 'color:var(--am)'}, '⚠ Hora estranha (no futuro em relação à chegada): o relógio do telemóvel pode estar errado.') : null));
+    }), total > f.n ? btn('btn g block', `Mostrar mais (${fmt(total - f.n)})`, () => { f.n += 200; render(); }) : null) : h('div', {class: 'empty'}, 'Nada no histórico com estes filtros.')];
+}

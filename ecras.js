@@ -275,13 +275,17 @@ function vHistorico() {
 /* ---------- QR: mostrar e ler (qr.js faz os códigos; aqui ficam as folhas) ---------- */
 // mostra um ficheiro do WorkFlow em QR (um ou uma sequência que muda sozinha). fim = {label, fn} (botão extra)
 // o que é um ficheiro do WorkFlow (para escrever nas imagens e dar nome aos ficheiros)
-function rotuloQR(texto) {
+function rotuloQR(texto, extra) {
   let f = null; try { f = JSON.parse(texto); } catch (e) { /* texto solto */ }
   const d = new Date((f && (f.enviadoEm || f.criadoEm)) || Date.now()), z = n => String(n).padStart(2, '0');
   const dia = `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}`;
   const quandoTxt = `${z(d.getDate())}/${z(d.getMonth() + 1)}/${d.getFullYear()} ${z(d.getHours())}:${z(d.getMinutes())}`;
   const limpo = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'x';
-  if (f && f.workflow === 'plano') return {t: `Plano do chefe · versão ${f.rev || '?'}`, d: `${f.enviadoPor || ''} · ${quandoTxt}`.replace(/^ · /, ''), nome: `WorkFlow_plano_v${f.rev || 0}_${dia}`};
+  if (f && f.workflow === 'plano') {
+    const nm = extra && extra.nome, eq = extra && extra.equipa;
+    return {t: [nm || 'Plano do chefe', eq].filter(Boolean).join(' · '), d: [`versão ${f.rev || '?'}`, f.enviadoPor, quandoTxt].filter(Boolean).join(' · '),
+      nome: ['WorkFlow', nm ? limpo(nm) : 'plano', eq ? limpo(eq) : '', `v${f.rev || 0}`, dia].filter(Boolean).join('_')};
+  }
   if (f && f.workflow === 'trabalho') { const n = (f.entradas || []).length;
     return {t: `Trabalho de ${f.pessoa ? f.pessoa.nome : '?'}`, d: `${n} registo${n === 1 ? '' : 's'} · ${quandoTxt}`, nome: `WorkFlow_trabalho_${limpo(f.pessoa && f.pessoa.nome)}_${dia}`}; }
   return {t: 'WorkFlow', d: quandoTxt, nome: `WorkFlow_${dia}`};
@@ -315,7 +319,7 @@ async function guardarImagensQR(partes, cache, rot) {
   for (const f of ficheiros) { descarregar(f.name, f, 'image/png'); await new Promise(r => setTimeout(r, 150)); }
   toast(total > 1 ? `${total} imagens guardadas (${rot.nome}_parte_…). Para ler: "Ler de imagem" e escolher todas.` : 'Imagem guardada.');
 }
-async function mostrarQR(titulo, texto, sub, fim) {
+async function mostrarQR(titulo, texto, sub, fim, extra) {
   const partes = await qrPacotes(texto);
   if (!partes) { toast('É demasiado grande para QR. Envie o ficheiro.'); return; }
   const lado = Math.min(window.innerWidth - 56, 440), cache = new Map();
@@ -336,7 +340,7 @@ async function mostrarQR(titulo, texto, sub, fim) {
     partes.length > 1 ? h('div', {class: 'sub'}, `São ${partes.length} códigos que mudam sozinhos: mantém a câmara apontada até ler todos (a ordem não importa).`) : null,
     h('div', {class: 'qrbox'}, cv), info, ctrl,
     btn('btn g block', [svg(ICON.download, 16), partes.length > 1 ? `Guardar como imagens (${partes.length})` : 'Guardar como imagem'], async e => {
-      const b = e.currentTarget; b.disabled = true; try { await guardarImagensQR(partes, cache, rotuloQR(texto)); } finally { b.disabled = false; } }, {'data-acao': 'qr-guardar'}),
+      const b = e.currentTarget; b.disabled = true; try { await guardarImagensQR(partes, cache, rotuloQR(texto, extra)); } finally { b.disabled = false; } }, {'data-acao': 'qr-guardar'}),
     h('div', {class: 'row'}, btn('btn g', 'Fechar', () => close()), fim ? btn('btn', fim.label, () => { close(); fim.fn(); }, {'data-acao': 'qr-fim'}) : null)],
   () => clearInterval(timer));
   mostrar();

@@ -548,11 +548,36 @@ async function menuOpcao(c, o) {
 }
 
 /* ---------- Envios ---------- */
-function enviarPlano(qr) {
-  const f = ficheiroPlano(DB.plano, eu());
+// antes do QR do plano: um nome (opcional) e a equipa a quem se destina, só para escrever nas imagens
+// (o plano vai sempre completo; as pessoas não, porque a lista ficava grande demais)
+function rotuloPlanoQR() {
+  return new Promise(res => {
+    const ult = DB.rotuloQR || {}, eqs = DB.plano.equipas.filter(e => !e.arquivada);
+    let equipa = eqs.some(e => e.id === ult.equipa) ? ult.equipa : '', feito = false;
+    const nome = h('input', {class: 'in', placeholder: 'Ex.: Plano de segunda, Cauda V-12', value: ult.nome || '', 'aria-label': 'Nome do plano', maxlength: 40});
+    const chips = h('div', {class: 'chips'});
+    const desenhar = () => chips.replaceChildren(btn('chip' + (!equipa ? ' on' : ''), 'Todas', () => { equipa = ''; desenhar(); }),
+      ...eqs.map(e => h('button', {type: 'button', class: 'chip' + (equipa === e.id ? ' on' : ''), 'aria-pressed': equipa === e.id ? 'true' : 'false', onclick: () => { equipa = e.id; desenhar(); }}, h('span', {class: 'dot', style: `--c:${e.cor}`}), ' ', e.nome)));
+    desenhar();
+    const close = openSheet([h('h3', null, 'Plano por QR'),
+      h('div', {class: 'sub'}, 'Só para identificar as imagens e o ecrã. O plano vai sempre completo.'),
+      h('div', {class: 'f'}, h('label', null, 'Nome (opcional)'), nome),
+      h('div', {class: 'f'}, h('label', null, 'Para que equipa'), chips),
+      h('div', {class: 'row'}, btn('btn g', 'Cancelar', () => close()), btn('btn', 'Mostrar o QR', () => { feito = true; close(); }, {'data-acao': 'rotulo-ok'}))],
+    () => {
+      if (!feito) { res(null); return; }
+      DB.rotuloQR = {nome: nome.value.trim(), equipa}; salvar();
+      res({nome: nome.value.trim(), equipa: equipa ? nomeEquipa(DB.plano, equipa) : '', equipaId: equipa || ''});
+    });
+  });
+}
+async function enviarPlano(qr) {
+  const rot = qr === true ? await rotuloPlanoQR() : null;
+  if (qr === true && !rot) return;
+  const f = ficheiroPlano(DB.plano, eu(), rot);
   DB.envios = DB.envios || []; DB.envios.push({em: f.enviadoEm, rev: f.rev});
   salvar();
-  if (qr === true) { render(); mostrarQR('Plano por QR', JSON.stringify(f), 'Nos telemóveis: WorkFlow → Enviar → "Ler QR do plano" (ou, na primeira vez, "Ler o plano por QR") e aponta a câmara para aqui.'); return; }
+  if (qr === true) { render(); mostrarQR([rot.nome || 'Plano por QR', rot.equipa].filter(Boolean).join(' · '), JSON.stringify(f), 'Nos telemóveis: WorkFlow → Enviar → "Ler QR do plano" (ou, na primeira vez, "Ler o plano por QR") e aponta a câmara para aqui.', null, rot); return; }
   descarregar(`workflow_plano_${horaFicheiro()}.json`, JSON.stringify(f));
   render();
   toast('Plano guardado nas Transferências. Envie-o à equipa (WhatsApp, email…).');

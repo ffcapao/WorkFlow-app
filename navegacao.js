@@ -210,7 +210,7 @@ async function abrirPlanoPrimeiraVez(dados) {
 }
 // a equipa recebe um plano novo do chefe
 function receberPlano(f) {
-  DB.base = f.plano; migrarCampos(DB.base); DB.baseInfo = {rev: f.rev, enviadoEm: f.enviadoEm, enviadoPor: f.enviadoPor, abertoEm: agora()};
+  DB.base = f.plano; migrarCampos(DB.base); DB.baseInfo = {rev: f.rev, enviadoEm: f.enviadoEm, enviadoPor: f.enviadoPor, abertoEm: agora(), nome: f.nome || '', paraEquipa: f.paraEquipa || '', paraEquipaNome: f.paraEquipaNome || ''};
   // as entradas que o chefe já juntou e que já foram enviadas deixam de ser precisas
   const ja = new Set(f.plano.aplicados || []);
   DB.entradas = (DB.entradas || []).filter(e => !(ja.has(e.id) && e._env));

@@ -151,7 +151,11 @@ async function abrirPlanoNovo(dados) {
   if (r.tipo !== 'plano') { toast('Isto é uma cópia de segurança: use "Restaurar".'); return; }
   const atual = DB.baseInfo ? DB.baseInfo.rev : 0;
   if (r.dados.rev < atual && !await ask({title: 'Plano mais antigo', text: `Este plano (versão ${r.dados.rev}) é mais antigo do que o que tens (versão ${atual}). Abrir na mesma?`, ok: 'Abrir'})) return;
-  const me = DB.pessoa;
+  const me = DB.pessoa, eu_ = pessoaDe(DB.base || {pessoas: []}, me), para = r.dados.paraEquipa;
+  if (para && eu_ && eu_.equipa && eu_.equipa !== para) {
+    const tit = [r.dados.nome, r.dados.paraEquipaNome].filter(Boolean).join(' · ');
+    if (!await ask({title: `Este plano era para a ${r.dados.paraEquipaNome || 'outra equipa'}`, text: `${tit ? `«${tit}». ` : ''}Tu és da ${nomeEquipa(DB.base, eu_.equipa)}. O plano é completo, por isso não estraga nada, mas confirma que é este que queres abrir.`, ok: 'Abrir na mesma', no: 'Não abrir'})) return;
+  }
   receberPlano(r.dados);
   if (!pessoaDe(DB.base, me)) { DB.pessoa = null; salvar(); ENTRADA = null; toast('O teu nome já não está neste plano. Escolhe outra vez.'); render(true); return; }
   toast(`Plano aberto (de ${quando(r.dados.enviadoEm)}).`); go('meu');
@@ -177,6 +181,7 @@ function vEnviar() {
         btn('btn g', [svg(ICON.download, 16), 'Abrir ficheiro'], abrirTrabalhoColegaUI, {'data-acao': 'abrir-colega', 'aria-label': 'Abrir ficheiro de trabalho de um colega'})),
       (DB.colegas || []).length ? h('div', {class: 'sub'}, 'Só serve para veres os números certos: o trabalho dos colegas nunca vai no teu envio. Sai sozinho quando chegar um plano novo do chefe que já o traga.') : null),
     h('div', {class: 'card stack', style: 'margin-top:12px'}, h('b', {style: 'font-size:16px'}, 'Plano do chefe'),
+      info.nome || info.paraEquipaNome ? h('div', {'data-plano': 'rotulo'}, h('b', null, [info.nome, info.paraEquipaNome].filter(Boolean).join(' · '))) : null,
       h('div', {class: 'sub'}, `Versão ${info.rev || '?'} · enviado por ${info.enviadoPor || '?'} ${quando(info.enviadoEm)} · aberto ${quando(info.abertoEm)}`),
       h('div', {class: 'duo'}, btn('btn g', [svg(ICON.scan, 16), 'Ler QR do plano'], () => lerQREquipa('plano'), {'data-acao': 'ler-qr-plano'}),
         btn('btn g', [svg(ICON.download, 16), 'Abrir ficheiro'], () => abrirPlanoNovo(), {'data-acao': 'abrir-plano', 'aria-label': 'Abrir ficheiro do plano novo'})),

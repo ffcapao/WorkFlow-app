@@ -556,11 +556,15 @@ function valoresUsados(p, campoId) {
 }
 
 /* ---------- ficheiros trocados ---------- */
-function ficheiroPlano(p, autor) {
+// rotulo (opcional) = {nome, equipaId}: só identifica a quem se destina; o plano vai sempre completo
+function ficheiroPlano(p, autor, rotulo) {
   p.rev = (p.rev || 0) + 1;
   const plano = clone(p);
   plano.chefes = (p.chefes || []).map(c => ({id: c.id, nome: c.nome}));   // nunca enviar os PIN
-  return {workflow: 'plano', versao: WF_VERSAO, rev: p.rev, enviadoEm: agora(), enviadoPor: autor ? autor.nome : '', plano};
+  const f = {workflow: 'plano', versao: WF_VERSAO, rev: p.rev, enviadoEm: agora(), enviadoPor: autor ? autor.nome : '', plano};
+  if (rotulo && rotulo.nome) f.nome = String(rotulo.nome).trim().slice(0, 40);
+  if (rotulo && rotulo.equipaId && equipaDe(p, rotulo.equipaId)) { f.paraEquipa = rotulo.equipaId; f.paraEquipaNome = equipaDe(p, rotulo.equipaId).nome; }
+  return f;
 }
 function ficheiroTrabalho(entradas, pessoa) {
   return {workflow: 'trabalho', versao: WF_VERSAO, criadoEm: agora(), pessoa: {id: pessoa.id, nome: pessoa.nome}, entradas: clone(entradas)};

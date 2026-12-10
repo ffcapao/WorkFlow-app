@@ -62,6 +62,13 @@ function hojeISO() { const d = new Date(), z = n => String(n).padStart(2, '0'); 
 function horaFicheiro() { const d = new Date(), z = n => String(n).padStart(2, '0'); return `${hojeISO()}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`; }
 const estadoTag = (id, curto) => h('span', {class: 'st ' + id}, curto ? ESTADOS.find(e => e.id === id).curto : ESTADO_NOME[id]);
 function equipaPill(eq, txt, estado) { return h('span', {class: 'tp ' + (estado || ''), style: `--c:${eq ? eq.cor : '#888'}`}, eq ? eq.nome : '?', txt != null && txt !== '' ? h('i', null, txt) : null); }
+// Abertas · Fechadas · Todas (com contagens); f.ver guarda a escolha
+function chipsVer(f, peds) {
+  const nf = peds.filter(x => x.estadoIpo === 'fechada').length;
+  return [['abertas', 'Abertas', peds.length - nf], ['fechadas', 'Fechadas', nf], ['todas', 'Todas', peds.length]]
+    .map(([k, l, n]) => btn('chip' + ((f.ver || 'abertas') === k ? ' on' : ''), `${l} (${n})`, () => { f.ver = k; render(); }, {'data-ver': k}));
+}
+const passaVer = (f, ped) => (f.ver || 'abertas') === 'todas' || ((f.ver || 'abertas') === 'fechadas') === (ped.estadoIpo === 'fechada');
 function barra(pct, estado) { return h('div', {class: 'bar ' + (estado || '')}, h('i', {style: `width:${Math.max(0, Math.min(100, pct))}%`})); }
 
 /* ---------- avisos e folhas ---------- */

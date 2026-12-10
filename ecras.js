@@ -17,7 +17,7 @@ function notasNovas() {
 function marcarVistas(ids) {
   const v = new Set(DB.vistas || []); let mudou = false;
   for (const id of ids) if (!v.has(id)) { v.add(id); mudou = true; }
-  if (mudou) { DB.vistas = [...v]; try { localStorage.setItem(DB_CHAVE, JSON.stringify(DB)); } catch (e) { /* ignorar */ } }
+  if (mudou) { DB.vistas = [...v]; gravarDB(); }
 }
 function textoCamposPedido(p, ped) {
   return camposAtivos(p).filter(c => c.nivel !== 'peca').map(c => [c.nome, textoCampo(p, c.id, ped.campos[c.id])]).filter(x => x[1]);
@@ -72,7 +72,7 @@ function cartaoPeca(p, ped, pc, chefe, pessoa) {
   return el;
 }
 function linhaTarefa(p, ped, pc, t, chefe, pessoa) {
-  const eq = equipaDe(p, t.equipa), minha = pessoa && podeRegistar(p, pessoa.id, t), pct = t.qty ? 100 * t.feito / t.qty : 0;
+  const eq = equipaDe(p, t.equipa), minha = pessoa && ped.estadoIpo !== 'fechada' && podeRegistar(p, pessoa.id, t), pct = t.qty ? 100 * t.feito / t.qty : 0;
   const cron = DB.timers && DB.timers[t.id];
   const regs = t.regs.length ? h('details', {class: 'regs'}, h('summary', null, `Quem fez o quê (${t.regs.length})`),
     h('div', {class: 'tl', style: 'padding:0 0 10px'}, [...t.regs].reverse().map(r => h('div', null, h('b', null, r.pessoaNome), ` · ${quando(r.ts)}`,

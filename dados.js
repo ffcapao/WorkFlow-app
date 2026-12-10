@@ -1,5 +1,8 @@
 /* WorkFlow — dados.js
-   Onde os dados vivem neste dispositivo (localStorage "wf.db") e as cópias de segurança:
+   Onde os dados vivem neste dispositivo e as cópias de segurança.
+   Desde workflow-v7 os dados ficam no IndexedDB (base "workflow", loja "kv", chave "db", texto JSON), que aguenta centenas de MB;
+   antes ficavam no localStorage "wf.db" (5–10 MB). Ao arrancar, se ainda houver "wf.db", é copiado para o IndexedDB, confirmado e só depois apagado.
+   Se o IndexedDB não funcionar neste navegador, continua a usar o localStorage.
    guardar/restaurar num ficheiro, cópia automática numa pasta (computador, Chrome/Edge) e lembretes no telemóvel. */
 'use strict';
 
@@ -10,17 +13,43 @@ const DB_CHAVE = 'wf.db';
 //   ambos:  vistas (ids de notas já vistas), ultimaCopia}
 function dbVazia() { return {v: 1, modo: null, vistas: [], ultimaCopia: null}; }
 let DB = dbVazia();
-function carregarDB() {
-  try { const t = localStorage.getItem(DB_CHAVE); if (t) DB = Object.assign(dbVazia(), JSON.parse(t)); }
+const ARMAZ = {idb: false, fila: Promise.resolve()};
+async function carregarDB() {
+  let texto = null;
+  try {
+    texto = await idbGet('db');
+    ARMAZ.idb = true;
+    const velho = localStorage.getItem(DB_CHAVE);
+    if (texto == null && velho != null) {   // migração do localStorage para o IndexedDB
+      await idbSet('db', velho);
+      if (await idbGet('db') === velho) { localStorage.removeItem(DB_CHAVE); texto = velho; }
+      else { ARMAZ.idb = false; texto = velho; }
+    }
+  } catch (e) { ARMAZ.idb = false; }
+  if (!ARMAZ.idb) { try { texto = localStorage.getItem(DB_CHAVE); } catch (e) { texto = null; } }
+  try { DB = texto ? Object.assign(dbVazia(), JSON.parse(texto)) : dbVazia(); }
   catch (e) { DB = dbVazia(); DB._erroLeitura = true; }
+}
+// grava em segundo plano, por ordem (a última gravação ganha)
+function gravarDB() {
+  const texto = JSON.stringify(DB);
+  if (!ARMAZ.idb) {
+    try { localStorage.setItem(DB_CHAVE, texto); return true; }
+    catch (e) { toast('Não foi possível guardar: o armazenamento está cheio. Guarde uma cópia de segurança já.'); return false; }
+  }
+  ARMAZ.fila = ARMAZ.fila.then(() => idbSet('db', texto)).then(ok => { if (!ok) toast('Não foi possível guardar neste dispositivo. Guarde uma cópia de segurança já.'); })
+    .catch(() => toast('Não foi possível guardar neste dispositivo. Guarde uma cópia de segurança já.'));
+  return true;
 }
 let _planoVistoCache = null;
 function salvar() {
   _planoVistoCache = null;
-  try { localStorage.setItem(DB_CHAVE, JSON.stringify(DB)); }
-  catch (e) { toast('Não foi possível guardar: o armazenamento está cheio. Guarde uma cópia de segurança já.'); return false; }
-  agendarCopiaAuto();
-  return true;
+  const ok = gravarDB();
+  if (ok) agendarCopiaAuto();
+  return ok;
+}
+async function espacoUsado() {
+  try { const e = await navigator.storage.estimate(); return {usado: e.usage || 0, total: e.quota || 0}; } catch (e) { return null; }
 }
 // o plano que este dispositivo mostra
 function planoAtual() {
@@ -57,8 +86,11 @@ function precisaLembrarCopia() {
 
 /* ---------- cópia automática numa pasta (Chrome/Edge no computador) ---------- */
 const COPIA_AUTO = {suportada: typeof window !== 'undefined' && 'showDirectoryPicker' in window, pasta: null, ativa: false, precisaPermissao: false, timer: null, erro: ''};
+let _idb = null;
 function idb() {
-  return new Promise((res, rej) => { const r = indexedDB.open('workflow', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  if (!_idb) _idb = new Promise((res, rej) => { const r = indexedDB.open('workflow', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); })
+    .catch(e => { _idb = null; throw e; });
+  return _idb;
 }
 async function idbGet(k) { const d = await idb(); return new Promise(res => { const t = d.transaction('kv').objectStore('kv').get(k); t.onsuccess = () => res(t.result); t.onerror = () => res(null); }); }
 async function idbSet(k, v) { const d = await idb(); return new Promise(res => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = () => res(true); t.onerror = () => res(false); }); }
@@ -98,7 +130,7 @@ async function gravarCopiaAuto() {
     const fh = await hd.getFileHandle(nome, {create: true});
     const w = await fh.createWritable(); await w.write(JSON.stringify(ficheiroCopia(DB))); await w.close();
     DB.ultimaCopia = agora();
-    try { localStorage.setItem(DB_CHAVE, JSON.stringify(DB)); } catch (e) { /* já avisado em salvar */ }
+    gravarDB();
     const nomes = [];
     for await (const [n, x] of hd.entries()) if (x.kind === 'file' && /^workflow_copia_.*\.json$/.test(n)) nomes.push(n);
     nomes.sort();

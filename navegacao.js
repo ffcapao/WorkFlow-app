@@ -2,7 +2,7 @@
    Estado do ecrã (UI), go() = a única porta para mudar de página, render(), ecrãs de entrada (quem és?, PIN) e o arranque. */
 'use strict';
 
-const UI = {view: null, pedido: null, foco: null, form: null, filtros: {q: '', equipa: '', estado: '', pessoa: '', abertas: true}, meuFiltro: 'fazer', planoFiltro: {q: '', equipa: '', abertas: true}, hist: {q: '', pessoa: '', equipa: '', de: '', ate: '', n: 200}};
+const UI = {view: null, pedido: null, foco: null, form: null, filtros: {q: '', equipa: '', estado: '', pessoa: '', ver: 'abertas'}, meuFiltro: 'fazer', planoFiltro: {q: '', equipa: '', ver: 'abertas'}, hist: {q: '', pessoa: '', equipa: '', de: '', ate: '', n: 200}};
 let ENTRADA = null;   // passo do ecrã de entrada quando ainda não há sessão
 
 // quem está a usar: chefe (desbloqueado nesta sessão) ou pessoa da equipa
@@ -198,9 +198,7 @@ function receberPlano(f) {
 }
 
 /* ---------- arranque ---------- */
-carregarDB();
+carregarDB().then(() => { render(true); return iniciarCopiaAuto(); }).then(() => render());
 pedirArmazenamentoPersistente();
-iniciarCopiaAuto().then(() => render());
-render(true);
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 setInterval(() => { if (document.querySelector('[data-cron]')) document.querySelectorAll('[data-cron]').forEach(el => { el.textContent = cronTexto(el.dataset.cron); }); }, 1000);

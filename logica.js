@@ -320,16 +320,33 @@ function tempoPorUnidade(p, equipaId) {
   return un ? min / un : null;
 }
 // tarefas de uma pessoa: as dela + as "por pegar" da equipa dela
-function tarefasDaPessoa(p, pessoaId) {
+// incluirFechadas: também as das IPOs fechadas onde a pessoa foi operadora (para "Concluídas")
+function tarefasDaPessoa(p, pessoaId, incluirFechadas) {
   const x = pessoaDe(p, pessoaId); const out = [];
   for (const ped of p.pedidos) {
-    if (ped.estadoIpo === 'fechada') continue;
+    const fechada = ped.estadoIpo === 'fechada';
+    if (fechada && !incluirFechadas) continue;
     for (const pc of ped.pecas) for (const t of pc.tarefas) {
-      const minha = t.ops.includes(pessoaId), porPegar = x && x.equipa === t.equipa && !t.ops.length;
+      const minha = t.ops.includes(pessoaId), porPegar = !fechada && x && x.equipa === t.equipa && !t.ops.length;
       if (minha || porPegar) out.push({pedido: ped, peca: pc, tarefa: t, porPegar: !minha});
     }
   }
   return out;
+}
+// produção num período (desde = ISO ou null para tudo): conta os registos de trabalho, estejam as IPOs abertas ou fechadas
+function producao(p, desde, ate) {
+  const dentro = ts => (!desde || ts >= desde) && (!ate || ts < ate);
+  const r = {un: 0, min: 0, registos: 0, fechadas: 0, porEquipa: {}, porPessoa: {}};
+  for (const ped of p.pedidos) for (const pc of ped.pecas) for (const t of pc.tarefas) for (const g of t.regs) {
+    if (!dentro(g.ts)) continue;
+    r.un += g.qtd || 0; r.min += g.tempo || 0; r.registos++;
+    const e = r.porEquipa[t.equipa] || (r.porEquipa[t.equipa] = {un: 0, min: 0, unComTempo: 0});
+    e.un += g.qtd || 0; e.min += g.tempo || 0;
+    const x = r.porPessoa[g.pessoa] || (r.porPessoa[g.pessoa] = {nome: g.pessoaNome, un: 0, min: 0});
+    x.un += g.qtd || 0; x.min += g.tempo || 0;
+  }
+  for (const h of p.hist) if (dentro(h.ts) && (h.detalhes || []).some(d => d.o === 'Estado da IPO' && d.depois === ESTADO_IPO_NOME.fechada)) r.fechadas++;
+  return r;
 }
 // fechar a IPO: só quando todas as equipas de todas as peças concluíram
 function podeFecharIpo(ped) { return ped.pecas.length > 0 && ped.pecas.every(pc => pc.tarefas.length > 0 && pc.tarefas.every(t => t.estado === 'feito')); }
@@ -494,6 +511,6 @@ function dataHora(iso) {
 
 if (typeof module !== 'undefined') module.exports = {WF_VERSAO, ESTADOS, ESTADO_NOME, ESTADOS_IPO, CORES_EQUIPA, uid, agora, clone, bate, fmtTempo, planoVazio, equipasIniciais,
   addEquipa, editarEquipa, arquivarEquipa, trabalhoAberto, addPessoa, editarPessoa, addCampo, editarCampo, addOpcao, editarOpcao, moverCampo, valorCampo, textoCampo,
-  criarPedido, editarPedido, apagarPedido, dadosDoPedido, corrigirTarefa, addNota, estadoPeca, estadoPedido, progressoPedido, tempoPorUnidade, tarefasDaPessoa, podeRegistar, podeFecharIpo,
+  criarPedido, editarPedido, apagarPedido, dadosDoPedido, corrigirTarefa, addNota, estadoPeca, estadoPedido, progressoPedido, tempoPorUnidade, tarefasDaPessoa, podeRegistar, podeFecharIpo, producao,
   novaEntrada, validarEntrada, aplicarEntrada, planoComEntradas, receberTrabalho, atualizarCatalogo, doCatalogo, sugestoesCatalogo, valoresUsados,
   ficheiroPlano, ficheiroTrabalho, ficheiroCopia, lerFicheiro, linhasExcel, achar, pessoaDe, equipaDe};

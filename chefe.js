@@ -18,6 +18,35 @@ function avisoCopia() {
 }
 
 /* ---------- Painel ---------- */
+const PERIODOS = [['hoje', 'Hoje'], ['semana', 'Semana'], ['mes', 'Mês'], ['tudo', 'Tudo']];
+function inicioPeriodo(per) {
+  const d = new Date(); d.setHours(0, 0, 0, 0);
+  if (per === 'semana') d.setDate(d.getDate() - ((d.getDay() + 6) % 7));   // segunda-feira
+  else if (per === 'mes') d.setDate(1);
+  else if (per !== 'hoje') return null;
+  return d.toISOString();
+}
+const minUn = (min, un) => (un && min ? `${(min / un).toFixed(1).replace('.', ',')} min/un.` : '');
+function cartaoProducao(p) {
+  const per = UI.prodPer || 'semana', r = producao(p, inicioPeriodo(per));
+  const eqs = p.equipas.filter(e => r.porEquipa[e.id] || !e.arquivada);
+  const pessoas = Object.values(r.porPessoa).sort((a, b) => b.un - a.un || b.min - a.min);
+  const linha = (cab, un, min, extra) => h('div', {class: 'row', style: 'min-height:30px'}, cab, h('span', {class: 'spacer'}), h('b', {class: 'nw'}, `${fmt(un)} un.`), h('span', {class: 'sub nw', style: 'min-width:64px;text-align:right'}, min ? fmtTempo(min) : '—'), extra);
+  return h('div', {class: 'card', 'data-cartao': 'producao'},
+    h('div', {class: 'row'}, h('b', {style: 'font-size:16px'}, 'Produção'), h('span', {class: 'spacer'}),
+      h('div', {class: 'chips'}, PERIODOS.map(([k, l]) => btn('chip' + (per === k ? ' on' : ''), l, () => { UI.prodPer = k; render(); })))),
+    h('div', {class: 'kpis', style: 'margin:12px 0 6px'},
+      h('div', {class: 'kpi'}, h('b', null, fmt(r.un)), h('span', null, 'unidades feitas')),
+      h('div', {class: 'kpi'}, h('b', null, fmt(r.fechadas)), h('span', null, 'IPOs fechadas')),
+      h('div', {class: 'kpi'}, h('b', null, r.min ? fmtTempo(r.min) : '0 min'), h('span', null, 'tempo registado'))),
+    r.registos ? h('div', {class: 'grid2'},
+      h('div', null, h('div', {class: 'sec', style: 'margin-top:6px'}, 'Por equipa'), eqs.filter(e => r.porEquipa[e.id]).map(e => {
+        const x = r.porEquipa[e.id];
+        return linha(h('span', {class: 'row', style: 'gap:8px'}, h('span', {class: 'dot', style: `--c:${e.cor}`}), h('b', null, e.nome)), x.un, x.min, h('span', {class: 'sub nw', style: 'min-width:86px;text-align:right'}, minUn(x.min, x.un)));
+      })),
+      h('div', null, h('div', {class: 'sec', style: 'margin-top:6px'}, 'Por pessoa'), pessoas.map(x => linha(h('b', null, x.nome), x.un, x.min))))
+      : h('div', {class: 'muted small', style: 'margin-top:6px'}, 'Nenhum registo de trabalho neste período.'));
+}
 function vPainel() {
   const p = DB.plano, abertos = p.pedidos.filter(x => x.estadoIpo !== 'fechada');
   let tot = 0, feito = 0, pausa = 0, nao = 0;
@@ -25,17 +54,18 @@ function vPainel() {
   const novas = notasNovas();
   const equipas = p.equipas.filter(e => !e.arquivada);
   return [h('div', {class: 'hd'}, h('h1', null, 'Painel'), btn('btn', [svg(ICON.plus, 16), 'Novas IPOs'], () => abrirForm())), avisoCopia(),
+    cartaoProducao(p),
+    h('div', {class: 'sec'}, 'Em curso'),
     h('div', {class: 'kpis'},
-      h('div', {class: 'kpi'}, h('b', null, fmt(abertos.length)), h('span', null, 'IPOs abertas')),
-      h('div', {class: 'kpi'}, h('b', null, `${tot ? Math.round(100 * feito / tot) : 0}%`), h('span', null, `concluído (${fmt(feito)} de ${fmt(tot)} un.)`)),
+      h('button', {class: 'kpi tap', type: 'button', style: 'text-align:left', onclick: () => { UI.filtros.ver = 'abertas'; go('pedidos'); }}, h('b', null, fmt(abertos.length)), h('span', null, 'IPOs abertas')),
+      h('div', {class: 'kpi'}, h('b', null, `${tot ? Math.round(100 * feito / tot) : 0}%`), h('span', null, `das abertas (${fmt(feito)} de ${fmt(tot)} un.)`)),
       h('div', {class: 'kpi'}, h('b', {style: pausa ? 'color:var(--am)' : null}, fmt(pausa)), h('span', null, 'tarefas em pausa')),
       h('div', {class: 'kpi'}, h('b', {style: nao ? 'color:var(--rd)' : null}, fmt(nao)), h('span', null, 'tarefas por iniciar'))),
     h('div', {class: 'grid2'},
-      h('div', {class: 'card'}, h('b', null, 'Por equipa'), h('div', {class: 'stack', style: 'margin-top:10px'}, equipas.length ? equipas.map(e => {
-        const ab = trabalhoAberto(p, e.id), tpu = tempoPorUnidade(p, e.id);
+      h('div', {class: 'card'}, h('b', null, 'Trabalho aberto por equipa'), h('div', {class: 'stack', style: 'margin-top:10px'}, equipas.length ? equipas.map(e => {
+        const ab = trabalhoAberto(p, e.id);
         return h('div', {class: 'row'}, h('span', {class: 'dot', style: `--c:${e.cor}`}), h('b', {style: 'min-width:70px'}, e.nome),
-          h('span', {class: 'sub spacer'}, ab.pecas ? `${fmt(ab.pecas)} peça(s) abertas · ${fmt(ab.un)} un. por fazer` : 'sem trabalho aberto'),
-          h('span', {class: 'sub nw'}, tpu ? `${tpu.toFixed(1).replace('.', ',')} min/un.` : ''));
+          h('span', {class: 'sub spacer'}, ab.pecas ? `${fmt(ab.pecas)} IPO(s) · ${fmt(ab.un)} un. por fazer` : 'sem trabalho aberto'));
       }) : h('div', {class: 'muted small'}, 'Sem equipas.'))),
       h('div', {class: 'card'}, h('div', {class: 'row'}, h('b', null, 'Notas novas'), novas.length ? h('span', {class: 'bdg'}, novas.length) : null),
         h('div', {class: 'stack', style: 'margin-top:10px'}, novas.length ? novas.slice(0, 8).map(({ped, n}) => h('button', {class: 'opt', type: 'button', onclick: () => go('pedido', {pedido: ped.id, foco: n.peca})},
@@ -49,7 +79,7 @@ function vPainel() {
 function vPedidos() {
   const p = DB.plano, f = UI.filtros;
   const passa = (ped, pc) => {
-    if (f.abertas && ped.estadoIpo === 'fechada') return false;
+    if (!passaVer(f, ped)) return false;
     if (f.equipa && !pc.tarefas.some(t => t.equipa === f.equipa)) return false;
     if (f.pessoa && !pc.tarefas.some(t => t.ops.includes(f.pessoa))) return false;
     if (f.estado && estadoPeca(pc) !== f.estado) return false;
@@ -94,10 +124,10 @@ function vPedidos() {
       h('div', {class: 'kpi'}, h('b', {style: pausa ? 'color:var(--am)' : null}, fmt(pausa)), h('span', null, 'peças em pausa')),
       h('div', {class: 'kpi'}, h('b', {style: nao ? 'color:var(--rd)' : null}, fmt(nao)), h('span', null, 'peças por iniciar'))),
     h('div', {class: 'tools'}, q, sel('equipa', 'Todas as equipas', p.equipas), sel('estado', 'Todos os estados', ESTADOS), sel('pessoa', 'Todas as pessoas', p.pessoas),
-      btn('chip' + (f.abertas ? ' on' : ''), 'Só abertas', () => { f.abertas = !f.abertas; render(); })),
+      h('div', {class: 'chips'}, chipsVer(f, p.pedidos))),
     p.pedidos.length ? (linhas.length ? h('div', {class: 'tbl-wrap'}, h('table', {class: 'tbl'},
       h('thead', null, h('tr', null, h('th', null, 'IPO'), h('th', null, 'Part-Number'), h('th', null, 'Peça'), camposPeca.map(c => h('th', null, c.nome)), h('th', {class: 'n'}, 'QTY'), h('th', null, 'Equipas'), h('th', null, 'Estado'), h('th', null, ''))),
-      h('tbody', null, linhas))) : h('div', {class: 'empty'}, 'Nenhuma peça com estes filtros.'))
+      h('tbody', null, linhas))) : h('div', {class: 'empty'}, 'Nenhuma IPO com estes filtros.'))
       : h('div', {class: 'empty'}, 'Ainda não há IPOs. Carregue em "Novas IPOs" para criar as primeiras.')];
 }
 
@@ -461,6 +491,12 @@ async function mudarPinChefe() {
   const close = openSheet([h('h3', null, 'PIN novo'), msg, box, btn('btn g block', 'Cancelar', () => close())]);
   setTimeout(() => box.focar(), 60);
 }
+// "Espaço usado neste aparelho" (preenche-se quando o navegador responder)
+function linhaEspaco() {
+  const el = h('span', null, ARMAZ.idb ? 'Os dados ficam guardados no armazenamento do navegador (IndexedDB).' : 'Os dados ficam no armazenamento simples do navegador (localStorage).');
+  espacoUsado().then(e => { if (e && e.total) el.textContent += ` Espaço usado: ${(e.usado / 1048576).toFixed(1).replace('.', ',')} MB de ${fmt(Math.round(e.total / 1048576))} MB disponíveis.`; });
+  return el;
+}
 function vDados() {
   const A = COPIA_AUTO;
   return [h('div', {class: 'hd'}, h('h1', null, 'Cópias e Excel')),
@@ -480,6 +516,7 @@ function vDados() {
         h('div', {class: 'chips'}, (DB.chefes || []).map(c => h('span', {class: 'chip' + (c.id === (chefeAtual() || {}).id ? ' on' : '')}, c.nome))),
         h('div', {class: 'row'}, btn('btn g sm', 'Mudar o meu PIN', mudarPinChefe), btn('btn g sm', '+ Outro chefe', () => { sessionStorage.removeItem('wf.chefe'); ENTRADA = 'novo-chefe'; render(); }),
           btn('btn g sm', [svg(ICON.lock, 14), 'Bloquear'], () => { sessionStorage.removeItem('wf.chefe'); ENTRADA = null; render(); })))),
+    h('div', {class: 'sub', style: 'margin-top:14px'}, linhaEspaco()),
     h('div', {class: 'sec'}, 'Zona de perigo'),
     btn('btn red sm', 'Apagar tudo e começar do zero', async () => {
       if (!await ask({title: 'Apagar tudo neste computador?', text: 'Pedidos, equipas, histórico e chefes desaparecem deste computador. Guarde antes uma cópia de segurança.', ok: 'Apagar tudo', danger: true})) return;

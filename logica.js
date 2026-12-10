@@ -517,6 +517,49 @@ function lerFicheiro(texto) {
   return {tipo: j.workflow, dados: j};
 }
 
+/* ---------- Histórico: tipos e agrupar (só para mostrar; o guardado não muda) ---------- */
+const TIPOS_HIST = [['trabalho', 'Trabalho'], ['notas', 'Notas'], ['ipos', 'IPOs'], ['config', 'Configuração']];
+function tipoHist(e) {
+  if (e.acao === 'trabalho' || e.acao === 'corrigir') return 'trabalho';
+  if (e.acao === 'nota') return 'notas';
+  if (e.acao === 'pedido' || e.acao === 'ipo' || e.acao === 'arquivo') return 'ipos';
+  return 'config';
+}
+function lerTempo(t) { const m = /(?:(\d+) h)?\s*(?:(\d+) min)?/.exec(String(t || '')); return m ? (Number(m[1]) || 0) * 60 + (Number(m[2]) || 0) : 0; }
+// junta registos de trabalho seguidos da mesma pessoa na mesma tarefa (até `min` minutos entre eles);
+// as notas da mesma pessoa e IPO deixadas pelo meio (ex.: ao registar) entram no grupo.
+// lista do mais recente para o mais antigo; devolve [{e (o registo principal), itens: [...] do mais recente ao mais antigo}]
+function agruparHist(lista, min) {
+  const lim = (min == null ? 15 : min) * 60000, out = [];
+  const junta = (g, e) => {
+    const u = g.itens[g.itens.length - 1];
+    if (!e.autor || e.autor !== g.autor || !e.alvo || e.alvo.pedido !== g.pedido || Math.abs(Date.parse(u.ts) - Date.parse(e.ts)) > lim) return false;
+    if (e.acao === 'trabalho') return !g.tarefa || g.tarefa === e.alvo.tarefa;
+    return e.acao === 'nota' && !!g.tarefa;   // uma nota só se junta a um grupo que já tem trabalho
+  };
+  for (const e of lista) {
+    const g = out[out.length - 1];
+    if (g && (e.acao === 'trabalho' || e.acao === 'nota') && (g.e.acao === 'trabalho' || g.e.acao === 'nota') && junta(g, e)) {
+      g.itens.push(e);
+      if (e.acao === 'trabalho' && !g.tarefa) { g.tarefa = e.alvo.tarefa; g.e = e; }
+    } else out.push({e, itens: [e], autor: e.autor, pedido: e.alvo && e.alvo.pedido, tarefa: e.acao === 'trabalho' && e.alvo ? e.alvo.tarefa : null});
+  }
+  return out.map(g => ({e: g.e, itens: g.itens}));
+}
+// resumo de um grupo: título, partes ("+12 un. · 1 h · Em pausa") e detalhes juntos (1.º antes → último depois)
+function resumoGrupo(g) {
+  const trab = g.itens.filter(x => x.acao === 'trabalho');
+  if (trab.length <= 1) return {titulo: g.e.txt, detalhes: g.e.detalhes || (g.e.antes != null ? [{o: '', antes: g.e.antes, depois: g.e.depois}] : [])};
+  if (g.itens.length === 1) return {titulo: g.e.txt, detalhes: g.e.detalhes || (g.e.antes != null ? [{o: '', antes: g.e.antes, depois: g.e.depois}] : [])};
+  const cron = [...trab].reverse(), por = new Map();
+  for (const x of cron) for (const d of x.detalhes || []) { const c = por.get(d.o); if (c) c.depois = d.depois; else por.set(d.o, {o: d.o, antes: d.antes, depois: d.depois}); }
+  const det = [...por.values()], F = por.get('Feito'), T = por.get('Tempo'), E = por.get('Estado');
+  const un = F ? Number(F.depois) - Number(F.antes) : 0, tm = T ? lerTempo(T.depois) - lerTempo(T.antes) : 0;
+  const partes = [un ? `${un > 0 ? '+' : ''}${un} un.` : '', tm ? fmtTempo(tm) : '', E ? E.depois : ''].filter(Boolean).join(' · ');
+  const nm = g.e.txt.includes(': ') ? g.e.txt.slice(0, g.e.txt.lastIndexOf(': ')) : g.e.txt;
+  return {titulo: `${nm}: ${partes || 'registos'}`, detalhes: det};
+}
+
 /* ---------- Excel: linhas para exportar ---------- */
 function linhasExcel(p) {
   const equipas = p.equipas.filter(e => !e.arquivada || p.pedidos.some(ped => ped.pecas.some(pc => pc.tarefas.some(t => t.equipa === e.id))));
@@ -552,4 +595,4 @@ if (typeof module !== 'undefined') module.exports = {WF_VERSAO, ESTADOS, ESTADO_
   addEquipa, editarEquipa, arquivarEquipa, trabalhoAberto, addPessoa, editarPessoa, addCampo, editarCampo, addOpcao, editarOpcao, moverCampo, valorCampo, textoCampo,
   criarPedido, editarPedido, apagarPedido, dadosDoPedido, corrigirTarefa, addNota, estadoPeca, estadoPedido, progressoPedido, tempoPorUnidade, tarefasDaPessoa, podeRegistar, podeFecharIpo, producao, fechadaEm, paraArquivar, arquivarIpos,
   novaEntrada, validarEntrada, aplicarEntrada, planoComEntradas, receberTrabalho, atualizarCatalogo, doCatalogo, sugestoesCatalogo, valoresUsados,
-  ficheiroPlano, ficheiroTrabalho, ficheiroCopia, lerFicheiro, linhasExcel, achar, pessoaDe, equipaDe};
+  ficheiroPlano, ficheiroTrabalho, ficheiroCopia, lerFicheiro, linhasExcel, TIPOS_HIST, tipoHist, agruparHist, resumoGrupo, achar, pessoaDe, equipaDe};

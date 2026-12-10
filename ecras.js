@@ -197,32 +197,65 @@ function corrigir(pedidoId, pecaId, tarefaId) {
 }
 
 /* ---------- histórico ---------- */
+// "Hoje", "Ontem", "terça, 8 dez." (dia local)
+function nomeDia(iso) {
+  const d = new Date(iso), k = x => `${x.getFullYear()}-${x.getMonth()}-${x.getDate()}`, hoje = new Date(), ontem = new Date(); ontem.setDate(ontem.getDate() - 1);
+  if (k(d) === k(hoje)) return 'Hoje';
+  if (k(d) === k(ontem)) return 'Ontem';
+  const t = d.toLocaleDateString('pt-PT', {weekday: 'long', day: 'numeric', month: 'short'}).replace(/\.$/, '') + (d.getFullYear() !== hoje.getFullYear() ? ` ${d.getFullYear()}` : '');
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+const horaMin = iso => { const d = new Date(iso); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 function vHistorico() {
-  const p = planoAtual(), f = UI.hist;
-  const tarefaEquipa = new Map(); for (const ped of p.pedidos) for (const pc of ped.pecas) for (const t of pc.tarefas) tarefaEquipa.set(t.id, t.equipa);
+  const p = planoAtual(), f = UI.hist, me = DB.modo === 'equipa' ? pessoaAtual() : null;
+  const tarefaEquipa = new Map(), pedidoEquipas = new Map();
+  for (const ped of p.pedidos) for (const pc of ped.pecas) for (const t of pc.tarefas) { tarefaEquipa.set(t.id, t.equipa); (pedidoEquipas.get(ped.id) || pedidoEquipas.set(ped.id, new Set()).get(ped.id)).add(t.equipa); }
+  const daEquipa = (e, eq) => !!e.alvo && (e.alvo.tarefa ? tarefaEquipa.get(e.alvo.tarefa) === eq : !!(pedidoEquipas.get(e.alvo.pedido) || new Set()).has(eq));
   const pessoas = [...(p.chefes || []), ...p.pessoas];
+  const minha = !!(me && me.equipa && f.minha !== false);
   let lista = [...p.hist].sort((a, b) => (a.ts < b.ts ? 1 : -1));
+  if (minha) lista = lista.filter(e => daEquipa(e, me.equipa));
+  if (f.tipo) lista = lista.filter(e => tipoHist(e) === f.tipo);
   if (f.q) lista = lista.filter(e => bate(`${e.txt} ${e.autorNome} ${(e.detalhes || []).map(d => `${d.o} ${d.antes} ${d.depois}`).join(' ')}`, f.q));
   if (f.pessoa) lista = lista.filter(e => e.autor === f.pessoa);
-  if (f.equipa) lista = lista.filter(e => e.alvo && tarefaEquipa.get(e.alvo.tarefa) === f.equipa);
-  if (f.de) lista = lista.filter(e => e.ts.slice(0, 10) >= f.de || new Date(e.ts) >= new Date(f.de + 'T00:00'));
+  if (f.equipa && !minha) lista = lista.filter(e => daEquipa(e, f.equipa));
+  if (f.de) lista = lista.filter(e => new Date(e.ts) >= new Date(f.de + 'T00:00'));
   if (f.ate) lista = lista.filter(e => new Date(e.ts) <= new Date(f.ate + 'T23:59:59'));
   const total = lista.length; lista = lista.slice(0, f.n);
   const sel = (val, lab, opts, on) => h('select', {class: 'in', 'aria-label': lab, onchange: e => { on(e.target.value); render(); }}, h('option', {value: ''}, lab), opts.map(o => h('option', {value: o.id, selected: o.id === val ? true : null}, o.nome)));
   const q = h('input', {class: 'in q', type: 'search', placeholder: 'Procurar no histórico…', value: f.q, 'aria-label': 'Procurar no histórico'});
   q.addEventListener('input', () => { f.q = q.value; clearTimeout(q._t); q._t = setTimeout(() => { render(); const n = document.querySelector('main .q'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); });
   const data = (val, lab, on) => h('input', {class: 'in', type: 'date', value: val, 'aria-label': lab, title: lab, style: 'width:auto;border-radius:999px;min-height:34px;padding:4px 12px;font-size:13px', onchange: e => { on(e.target.value); render(); }});
+  const chip = (on, txt, fn, attrs) => h('button', Object.assign({class: 'chip' + (on ? ' on' : ''), type: 'button', onclick: () => { fn(); render(); }}, attrs || {}), txt);
+  // uma linha (ou um grupo de registos seguidos): hora, cor da equipa, resumo; tocar abre os pormenores
+  const linha = g => {
+    const e = g.e, r = resumoGrupo(g), eq = e.alvo && e.alvo.tarefa ? equipaDe(p, tarefaEquipa.get(e.alvo.tarefa)) : null;
+    const tarde = g.itens.find(x => x.recebidoEm && Date.parse(x.recebidoEm) - Date.parse(x.ts) > 3600000);
+    const estranha = g.itens.some(x => x.recebidoEm && Date.parse(x.ts) > Date.parse(x.recebidoEm) + 600000);
+    const abrir = e.alvo && e.alvo.pedido && pedidoDe(p, e.alvo.pedido);
+    const nt = g.itens.filter(x => x.acao === 'trabalho').length, nn = g.itens.length - nt;
+    const quem = [e.autorNome || '?', nt > 1 ? `${nt} registos` + (horaMin(g.itens[g.itens.length - 1].ts) !== horaMin(g.itens[0].ts) ? `, ${horaMin(g.itens[g.itens.length - 1].ts)}–${horaMin(g.itens[0].ts)}` : '') : '', nn && g.itens.length > 1 ? (nn > 1 ? `${nn} notas` : 'com nota') : '', tarde ? `chegou ao chefe ${dataHora(tarde.recebidoEm)}` : ''].filter(Boolean).join(' · ');
+    return h('details', {class: 'hl', 'data-grupo': g.itens.length},
+      h('summary', null, h('span', {class: 'hh'}, horaMin(e.ts)), h('span', {class: 'hp', style: `--c:${eq ? eq.cor : 'var(--mu)'}`}),
+        h('span', {class: 'hx'}, h('b', null, r.titulo), h('small', null, quem)), estranha ? h('span', {class: 'ha', title: 'Hora estranha'}, '⚠') : null),
+      h('div', {class: 'hd2'},
+        r.detalhes.length ? h('div', null, r.detalhes.map(d => h('div', null, `${d.o ? d.o + ': ' : ''}${d.antes || '—'} → ${d.depois || '—'}`))) : null,
+        g.itens.length > 1 ? h('div', {class: 'hsub'}, g.itens.map(x => { const t = x.txt.includes(': ') ? x.txt.slice((x.acao === 'nota' ? x.txt.indexOf(': ') : x.txt.lastIndexOf(': ')) + 2) : x.txt; return h('div', null, `${horaMin(x.ts)} · ${x.acao === 'nota' ? 'Nota: ' + t : t}`); })) : null,
+        g.itens.some(x => x.recebidoEm) && !tarde ? h('div', {class: 'hsub'}, `Chegou ao chefe ${dataHora(g.itens[0].recebidoEm || e.recebidoEm)}`) : null,
+        estranha ? h('div', {style: 'color:var(--am)'}, '⚠ Hora estranha (no futuro em relação à chegada): o relógio do telemóvel pode estar errado.') : null,
+        abrir ? btn('btn g sm', 'Abrir a IPO', () => go('pedido', {pedido: e.alvo.pedido, foco: e.alvo.peca, de: 'historico'})) : null));
+  };
+  const dias = [];
+  for (const g of agruparHist(lista)) { const d = nomeDia(g.e.ts); if (!dias.length || dias[dias.length - 1].d !== d) dias.push({d, gs: []}); dias[dias.length - 1].gs.push(g); }
+  const filtrado = f.q || f.pessoa || f.equipa || f.de || f.ate || f.tipo;
   return [h('div', {class: 'hd'}, h('h1', null, 'Histórico'), h('span', {class: 'sub'}, `${fmt(total)} alteração(ões)`)),
-    h('div', {class: 'tools'}, q, sel(f.pessoa, 'Todas as pessoas', pessoas, v => { f.pessoa = v; }), sel(f.equipa, 'Todas as equipas', p.equipas, v => { f.equipa = v; }),
+    me && me.equipa ? h('div', {class: 'chips', style: 'margin-bottom:10px'},
+      chip(minha, 'A minha equipa', () => { f.minha = true; }, {'data-hist': 'minha'}), chip(!minha, 'Tudo', () => { f.minha = false; }, {'data-hist': 'tudo'})) : null,
+    h('div', {class: 'chips', style: 'margin-bottom:10px'}, chip(!f.tipo, 'Tudo', () => { f.tipo = ''; }, {'data-tipo': ''}),
+      TIPOS_HIST.filter(([k]) => !(minha && k === 'config')).map(([k, l]) => chip(f.tipo === k, l, () => { f.tipo = k; }, {'data-tipo': k}))),
+    h('div', {class: 'tools'}, q, sel(f.pessoa, 'Todas as pessoas', pessoas, v => { f.pessoa = v; }), minha ? null : sel(f.equipa, 'Todas as equipas', p.equipas, v => { f.equipa = v; }),
       data(f.de, 'Desde', v => { f.de = v; }), data(f.ate, 'Até', v => { f.ate = v; }),
-      f.q || f.pessoa || f.equipa || f.de || f.ate ? btn('link small', 'Limpar filtros', () => { Object.assign(f, {q: '', pessoa: '', equipa: '', de: '', ate: ''}); render(); }) : null),
-    lista.length ? h('div', {class: 'stack'}, lista.map(e => {
-      const estranha = e.recebidoEm && Date.parse(e.ts) > Date.parse(e.recebidoEm) + 600000;
-      const abrir = e.alvo && e.alvo.pedido && pedidoDe(p, e.alvo.pedido) ? () => go('pedido', {pedido: e.alvo.pedido, foco: e.alvo.peca, de: 'historico'}) : null;
-      return h(abrir ? 'button' : 'div', {class: 'it', type: abrir ? 'button' : null, onclick: abrir, style: 'align-items:flex-start'},
-        h('div', {class: 'tx'}, h('small', null, `${dataHora(e.ts)} · ${e.autorNome || '?'}${e.recebidoEm ? ` · chegou ao chefe ${dataHora(e.recebidoEm)}` : ''}`),
-          h('b', {style: 'font-weight:600;font-size:14.5px'}, e.txt),
-          (e.detalhes || []).length ? h('small', null, e.detalhes.map(d => `${d.o}: ${d.antes || '—'} → ${d.depois || '—'}`).join(' · ')) : e.antes != null ? h('small', null, `${e.antes} → ${e.depois}`) : null,
-          estranha ? h('small', {style: 'color:var(--am)'}, '⚠ Hora estranha (no futuro em relação à chegada): o relógio do telemóvel pode estar errado.') : null));
-    }), total > f.n ? btn('btn g block', `Mostrar mais (${fmt(total - f.n)})`, () => { f.n += 200; render(); }) : null) : h('div', {class: 'empty'}, 'Nada no histórico com estes filtros.')];
+      filtrado ? btn('link small', 'Limpar filtros', () => { Object.assign(f, {q: '', pessoa: '', equipa: '', de: '', ate: '', tipo: ''}); render(); }) : null),
+    dias.length ? h('div', null, dias.map(x => [h('div', {class: 'sec hdia'}, x.d), h('div', {class: 'hlist'}, x.gs.map(linha))]),
+      total > f.n ? btn('btn g block', `Mostrar mais (${fmt(total - f.n)})`, () => { f.n += 200; render(); }) : null) : h('div', {class: 'empty'}, 'Nada no histórico com estes filtros.')];
 }

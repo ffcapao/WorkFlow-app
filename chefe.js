@@ -577,7 +577,14 @@ async function enviarPlano(qr) {
   const f = ficheiroPlano(DB.plano, eu(), rot);
   DB.envios = DB.envios || []; DB.envios.push({em: f.enviadoEm, rev: f.rev});
   salvar();
-  if (qr === true) { render(); mostrarQR([rot.nome || 'Plano por QR', rot.equipa].filter(Boolean).join(' · '), JSON.stringify(f), 'Nos telemóveis: WorkFlow → Enviar → "Ler QR do plano" (ou, na primeira vez, "Ler o plano por QR") e aponta a câmara para aqui.', null, rot); return; }
+  if (qr === true) {
+    render();
+    const g = planoLeve(f), sub = 'Nos telemóveis: WorkFlow → Enviar → "Ler QR do plano" (ou, na primeira vez, "Ler o plano por QR") e aponta a câmara para aqui.' +
+      (g.leve.tirados ? `\nQR leve: leva o histórico dos últimos ${QR_HIST_DIAS} dias (as IPOs e os registos vão todos). O histórico completo vai no ficheiro.` : '');
+    mostrarQR([rot.nome || 'Plano por QR', rot.equipa].filter(Boolean).join(' · '), JSON.stringify(g), sub, null, rot,
+      {label: 'Enviar o ficheiro', fn: () => { descarregar(`workflow_plano_${horaFicheiro()}.json`, JSON.stringify(f)); toast('Plano guardado nas Transferências. Envie-o à equipa (WhatsApp, email…).'); }});
+    return;
+  }
   descarregar(`workflow_plano_${horaFicheiro()}.json`, JSON.stringify(f));
   render();
   toast('Plano guardado nas Transferências. Envie-o à equipa (WhatsApp, email…).');

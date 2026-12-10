@@ -566,6 +566,22 @@ function ficheiroPlano(p, autor, rotulo) {
   if (rotulo && rotulo.equipaId && equipaDe(p, rotulo.equipaId)) { f.paraEquipa = rotulo.equipaId; f.paraEquipaNome = equipaDe(p, rotulo.equipaId).nome; }
   return f;
 }
+// plano leve para o QR: o histórico só dos últimos QR_HIST_DIAS dias (os registos dentro das IPOs vão todos, nada se perde)
+const QR_HIST_DIAS = 7, QR_GRANDE = 20;   // a partir de QR_GRANDE códigos, a app recomenda o ficheiro
+function planoLeve(f, dias = QR_HIST_DIAS) {
+  const desde = new Date(Date.parse(f.enviadoEm) - dias * 864e5).toISOString(), hist = f.plano.hist || [];
+  const g = Object.assign({}, f, {plano: Object.assign({}, f.plano)});
+  g.plano.hist = hist.filter(x => (x.ts || '') >= desde || (x.recebidoEm || '') >= desde);
+  g.leve = {desde, tirados: hist.length - g.plano.hist.length};
+  return g;
+}
+// o telemóvel junta ao histórico do plano leve o que já tinha (menos o das IPOs que o chefe tirou)
+function juntarHistLeve(novo, antigo) {
+  const ids = new Set((novo.hist || []).map(x => x.id)), peds = new Set(novo.pedidos.map(x => x.id));
+  const fica = ((antigo && antigo.hist) || []).filter(x => x && x.id && !ids.has(x.id) && (!x.alvo || !x.alvo.pedido || peds.has(x.alvo.pedido)));
+  if (fica.length) novo.hist = [...fica, ...(novo.hist || [])].sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
+  return fica.length;
+}
 function ficheiroTrabalho(entradas, pessoa) {
   return {workflow: 'trabalho', versao: WF_VERSAO, criadoEm: agora(), pessoa: {id: pessoa.id, nome: pessoa.nome}, entradas: clone(entradas)};
 }
@@ -658,5 +674,5 @@ function dataHora(iso) {
 if (typeof module !== 'undefined') module.exports = {WF_VERSAO, ESTADOS, ESTADO_NOME, ESTADOS_IPO, CORES_EQUIPA, uid, agora, clone, bate, fmtTempo, planoVazio, equipasIniciais,
   addEquipa, editarEquipa, arquivarEquipa, trabalhoAberto, addPessoa, editarPessoa, addCampo, editarCampo, addOpcao, editarOpcao, moverCampo, valorCampo, textoCampo,
   criarPedido, editarPedido, apagarPedido, dadosDoPedido, corrigirTarefa, addNota, estadoPeca, estadoPedido, progressoPedido, tempoPorUnidade, tarefasDaPessoa, podeRegistar, migrarCampos, pessoasNoPN, iposAbertasDe, addPessoas, podeFecharIpo, producao, fechadaEm, paraArquivar, arquivarIpos,
-  novaEntrada, tsDepois, validarEntrada, aplicarEntrada, planoComEntradas, receberTrabalho, atualizarCatalogo, doCatalogo, sugestoesCatalogo, valoresUsados,
+  QR_HIST_DIAS, QR_GRANDE, planoLeve, juntarHistLeve, novaEntrada, tsDepois, validarEntrada, aplicarEntrada, planoComEntradas, receberTrabalho, atualizarCatalogo, doCatalogo, sugestoesCatalogo, valoresUsados,
   ficheiroPlano, ficheiroTrabalho, ficheiroCopia, lerFicheiro, linhasExcel, TIPOS_HIST, tipoHist, agruparHist, resumoGrupo, achar, pessoaDe, equipaDe};

@@ -319,9 +319,16 @@ async function guardarImagensQR(partes, cache, rot) {
   for (const f of ficheiros) { descarregar(f.name, f, 'image/png'); await new Promise(r => setTimeout(r, 150)); }
   toast(total > 1 ? `${total} imagens guardadas (${rot.nome}_parte_…). Para ler: "Ler de imagem" e escolher todas.` : 'Imagem guardada.');
 }
-async function mostrarQR(titulo, texto, sub, fim, extra) {
+// alt = {label, fn}: enviar o ficheiro em vez do QR (recomendado quando o QR fica muito grande)
+async function mostrarQR(titulo, texto, sub, fim, extra, alt) {
   const partes = await qrPacotes(texto);
-  if (!partes) { toast('É demasiado grande para QR. Envie o ficheiro.'); return; }
+  if (!partes) { toast('É demasiado grande para QR. Envie o ficheiro.'); if (alt) alt.fn(); return; }
+  if (alt && partes.length > QR_GRANDE) {
+    const v = await choose(`QR muito grande (${partes.length} QR)`, 'É grande para passar por QR: os telemóveis demoram a ler tudo e podem falhar partes. É recomendado enviares o ficheiro (WhatsApp, email…).',
+      [{value: 'f', label: alt.label + ' (recomendado)'}, {value: 'q', label: 'Mostrar o QR na mesma', sub: `${partes.length} códigos · cerca de ${Math.ceil(partes.length * 0.45)} s por volta`}]);
+    if (v === 'f') { alt.fn(); return; }
+    if (v !== 'q') return;
+  }
   const lado = Math.min(window.innerWidth - 56, 440), cache = new Map();
   const cv = h('canvas', {class: 'qrcv', 'aria-label': 'Código QR', 'data-partes': partes.length}), info = h('div', {class: 'sub', style: 'text-align:center', 'data-qr': 'info'});
   let i = 0, pausa = false, timer = null;
@@ -336,7 +343,7 @@ async function mostrarQR(titulo, texto, sub, fim, extra) {
     btn('btn g sm', 'Pausa', e => { pausa = !pausa; e.currentTarget.textContent = pausa ? 'Continuar' : 'Pausa'; mostrar(); }, {'data-acao': 'qr-pausa'}),
     btn('btn g sm', '›', () => { pausa = true; passo(1); }, {'aria-label': 'Seguinte'})) : null;
   const close = openSheet([h('h3', null, titulo),
-    h('div', {class: 'sub'}, sub || 'No outro aparelho: WorkFlow → Ler QR, e aponta a câmara para aqui.'),
+    h('div', {class: 'sub', style: 'white-space:pre-line'}, sub || 'No outro aparelho: WorkFlow → Ler QR, e aponta a câmara para aqui.'),
     partes.length > 1 ? h('div', {class: 'sub'}, `São ${partes.length} códigos que mudam sozinhos: mantém a câmara apontada até ler todos (a ordem não importa).`) : null,
     h('div', {class: 'qrbox'}, cv), info, ctrl,
     btn('btn g block', [svg(ICON.download, 16), partes.length > 1 ? `Guardar como imagens (${partes.length})` : 'Guardar como imagem'], async e => {

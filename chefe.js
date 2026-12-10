@@ -552,7 +552,7 @@ function enviarPlano(qr) {
   const f = ficheiroPlano(DB.plano, eu());
   DB.envios = DB.envios || []; DB.envios.push({em: f.enviadoEm, rev: f.rev});
   salvar();
-  if (qr === true) { render(); mostrarQR('Plano por QR', JSON.stringify(f), 'Nos telemóveis: WorkFlow → Enviar → Ler QR (ou, na primeira vez, "Ler o plano por QR") e aponta a câmara para aqui.'); return; }
+  if (qr === true) { render(); mostrarQR('Plano por QR', JSON.stringify(f), 'Nos telemóveis: WorkFlow → Enviar → "Ler QR do plano" (ou, na primeira vez, "Ler o plano por QR") e aponta a câmara para aqui.'); return; }
   descarregar(`workflow_plano_${horaFicheiro()}.json`, JSON.stringify(f));
   render();
   toast('Plano guardado nas Transferências. Envie-o à equipa (WhatsApp, email…).');

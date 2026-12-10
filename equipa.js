@@ -120,7 +120,7 @@ function abrirTrabalhoColega(fs) {
 function mostrarMeuTrabalhoQR() {
   const me = pessoaAtual(), pend = porEnviar(), lista = pend.length ? pend : (DB.entradas || []).filter(e => e._env);
   if (!lista.length) { toast('Ainda não registaste nada.'); return; }
-  mostrarQR(`Trabalho de ${me.nome}`, JSON.stringify(ficheiroTrabalho(lista, me)), 'O chefe (Envios → Ler trabalho por QR) ou um colega (Enviar → Ler QR) aponta a câmara para aqui.',
+  mostrarQR(`Trabalho de ${me.nome}`, JSON.stringify(ficheiroTrabalho(lista, me)), 'O chefe (Envios → Ler trabalho por QR) ou um colega (Enviar → "Ler QR do colega") aponta a câmara para aqui.',
     pend.length ? {label: 'O chefe já leu: marcar como enviado', fn: () => { const em = agora(); for (const e of pend) e._env = em; DB.ultimoEnvio = em; salvar(); render(); toast('Marcado como enviado.'); }} : null);
 }
 // ler um QR: cada botão diz o que espera, mas abre na mesma o que for (e avisa se era outra coisa)

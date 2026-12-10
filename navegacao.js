@@ -134,14 +134,24 @@ function ecraEntrada() {
   const p = DB.base;
   const quem = ENTRADA && ENTRADA.pessoa ? pessoaDe(p, ENTRADA.pessoa) : null;
   if (!quem) {
-    const grupos = p.equipas.filter(e => !e.arquivada).map(e => [e, p.pessoas.filter(x => !x.arquivada && x.equipa === e.id)]).filter(g => g[1].length);
-    const sem = p.pessoas.filter(x => !x.arquivada && !x.equipa);
-    add(...titulo('Quem és?', 'Toca no teu nome.'),
-      ...grupos.map(([e, ps]) => [h('div', {class: 'sec', style: 'margin:6px 2px 0'}, h('span', {class: 'dot', style: `--c:${e.cor};margin-right:6px`}), e.nome),
-        h('div', {class: 'who'}, ps.map(x => btn('', [x.nome, DB.pins && DB.pins[x.id] ? h('small', null, 'com PIN') : null], () => { ENTRADA = {pessoa: x.id}; render(); })))]),
-      sem.length ? h('div', {class: 'who'}, sem.map(x => btn('', x.nome, () => { ENTRADA = {pessoa: x.id}; render(); }))) : null,
-      !grupos.length && !sem.length ? h('div', {class: 'empty'}, 'O plano ainda não tem pessoas. Peça ao chefe para as acrescentar em Equipas e enviar o plano outra vez.') : null,
-      btn('link', 'Abrir outro plano', abrirPlanoPrimeiraVez));
+    const vivas = p.pessoas.filter(x => !x.arquivada), q = UI.quemq || '';
+    const grupos = [...p.equipas.filter(e => !e.arquivada).map(e => [e, vivas.filter(x => x.equipa === e.id)]),
+      [null, vivas.filter(x => !x.equipa || !equipaDe(p, x.equipa) || equipaDe(p, x.equipa).arquivada)]]
+      .map(([e, ps]) => [e, ps.filter(x => !q || bate(x.nome, q)).sort((a, b) => a.nome.localeCompare(b.nome, 'pt'))]).filter(g => g[1].length);
+    const linha = (x, cor) => h('button', {class: 'qm-r', type: 'button', onclick: () => { ENTRADA = {pessoa: x.id}; UI.quemq = ''; render(); }},
+      avatar(x.nome, cor, 'grande'), h('b', null, x.nome), DB.pins && DB.pins[x.id] ? h('small', null, svg(ICON.lock || CK, 12), 'PIN') : null, h('span', {class: 'qm-seta', 'aria-hidden': 'true'}, '›'));
+    let caixa = null;
+    if (vivas.length > 8) {
+      caixa = h('input', {class: 'in', type: 'search', placeholder: 'Procurar o teu nome…', 'aria-label': 'Procurar o teu nome', value: q, style: 'border-radius:999px'});
+      caixa.addEventListener('input', () => { UI.quemq = caixa.value; render(); const c = document.querySelector('[aria-label="Procurar o teu nome"]'); if (c) { c.focus(); c.setSelectionRange(c.value.length, c.value.length); } });
+    }
+    add(...titulo('Quem és?', 'Toca no teu nome.'), caixa,
+      ...grupos.map(([e, ps]) => h('div', {class: 'qm-grp', style: `--c:${e ? e.cor : 'var(--mu)'}`},
+        h('div', {class: 'qm-hd'}, e ? h('span', {class: 'dot'}) : null, h('b', null, e ? e.nome : 'Sem equipa'), h('small', null, ps.length === 1 ? '1 pessoa' : `${ps.length} pessoas`)),
+        ps.map(x => linha(x, e ? e.cor : 'var(--mu)')))),
+      q && !grupos.length ? h('div', {class: 'empty'}, 'Ninguém com esse nome.') : null,
+      !vivas.length ? h('div', {class: 'empty'}, 'O plano ainda não tem pessoas. Peça ao chefe para as acrescentar em Equipas e enviar o plano outra vez.') : null,
+      btn('link', 'Abrir outro plano', abrirPlanoPrimeiraVez, {style: 'justify-self:center;margin-top:8px'}));
     return wrap;
   }
   const temPin = DB.pins && DB.pins[quem.id];
@@ -158,7 +168,9 @@ function ecraEntrada() {
     const sal = uid(); DB.pins = DB.pins || {}; DB.pins[quem.id] = {sal, hash: await hashPin(v, sal)};
     DB.pessoa = quem.id; salvar(); ENTRADA = null; UI.view = 'meu'; toast(`Olá, ${quem.nome}!`); render(true);
   });
-  add(...titulo(`Olá, ${quem.nome}`, nomeEquipa(p, quem.equipa)), msg, pin, btn('link', '‹ Não sou eu', () => { ENTRADA = null; render(); }));
+  const eqQ = equipaDe(p, quem.equipa);
+  add(h('div', {class: 'qm-pin'}, avatar(quem.nome, eqQ ? eqQ.cor : 'var(--mu)', 'enorme qm-av'), h('h1', null, `Olá, ${quem.nome.split(' ')[0]}`),
+    h('div', {class: 'sub'}, eqQ ? eqQ.nome : 'Sem equipa')), msg, pin, btn('link', '‹ Não sou eu', () => { ENTRADA = null; render(); }, {style: 'justify-self:center'}));
   setTimeout(() => pin.focar(), 60);
   return wrap;
 }

@@ -75,16 +75,17 @@ function linhaTarefa(p, ped, pc, t, chefe, pessoa) {
   const eq = equipaDe(p, t.equipa), minha = pessoa && ped.estadoIpo !== 'fechada' && podeRegistar(p, pessoa.id, t), pct = t.qty ? 100 * t.feito / t.qty : 0;
   const cron = DB.timers && DB.timers[t.id];
   const regs = t.regs.length ? h('details', {class: 'regs'}, h('summary', null, `Quem fez o quê (${t.regs.length})`),
-    h('div', {class: 'tl', style: 'padding:0 0 10px'}, [...t.regs].reverse().map(r => h('div', null, h('b', null, r.pessoaNome), ` · ${quando(r.ts)}`,
+    h('div', {class: 'tl', style: 'padding:0 0 10px'}, [...t.regs].reverse().map(r => h('div', null, h('b', null, r.pessoaNome), r.ajuda ? ' (ajuda)' : '', ` · ${quando(r.ts)}`,
       [r.qtd ? ` · ${r.qtd > 0 ? '+' : ''}${r.qtd} un.` : '', r.tempo ? ` · ${fmtTempo(r.tempo)}` : '', r.estado ? ` · ${ESTADO_NOME[r.estado]}` : '', r.nota ? ` · “${r.nota}”` : ''].join(''))))) : null;
   return h('div', {style: `border:1px solid var(--ln);border-radius:12px;padding:10px 12px;${minha ? 'background:color-mix(in srgb,var(--ac) 6%,transparent);border-color:color-mix(in srgb,var(--ac) 40%,transparent)' : ''}`},
-    h('div', {class: 'row'}, equipaPill(eq), minha ? h('span', {class: 'sub', style: 'color:var(--ac);font-weight:650'}, 'A tua parte') : null,
+    h('div', {class: 'row'}, equipaPill(eq), minha ? h('span', {class: 'sub', style: 'color:var(--ac);font-weight:650'}, pessoa.equipa === t.equipa ? 'A tua parte' : 'A ajudar') : null,
       h('span', {class: 'sub'}, t.ops.length ? t.ops.map(o => nomePessoa(p, o)).join(' · ') : 'por pegar'), h('span', {class: 'spacer'}), estadoTag(t.estado)),
     h('div', {class: 'row', style: 'margin-top:8px'}, h('b', {class: 'nw'}, `${fmt(t.feito)} / ${fmt(t.qty)}`), h('div', {style: 'flex:1;min-width:80px'}, barra(pct, t.estado)),
       h('span', {class: 'sub nw'}, `${fmtTempo(t.tempo)}${t.feito && t.tempo ? ` · ${(t.tempo / t.feito).toFixed(1).replace('.', ',')} min/un.` : ''}`)),
     cron && minha ? h('div', {class: 'sub', style: 'margin-top:6px;color:var(--ac)'}, '⏱ Cronómetro a contar: ', h('b', {'data-cron': cron}, cronTexto(cron))) : null,
-    minha || chefe ? h('div', {class: 'row', style: 'margin-top:8px'},
+    minha || chefe || (pessoa && ped.estadoIpo !== 'fechada' && t.estado !== 'feito') ? h('div', {class: 'row', style: 'margin-top:8px'},
       minha ? btn('btn sm', 'Registar trabalho', () => registar(ped.id, pc.id, t.id)) : null,
+      !minha && !chefe && pessoa ? btn('btn g sm', 'Ajudar nesta parte', () => ajudarParte(p, ped, pc, t, pessoa), {'data-acao': 'ajudar'}) : null,
       chefe ? btn('btn g sm', 'Corrigir', () => corrigir(ped.id, pc.id, t.id)) : null) : null,
     regs);
 }
@@ -127,7 +128,13 @@ async function fecharIpo(pedId, jaPerguntou) {
 }
 
 /* ---------- registar trabalho (equipa) ---------- */
-function registar(pedidoId, pecaId, tarefaId) {
+// alguém de outra equipa dá uma ajuda: pergunta e abre o Registar (fica como operador, marcado como ajuda)
+async function ajudarParte(p, ped, pc, t, pessoa) {
+  const eq = nomeEquipa(p, t.equipa);
+  if (!await ask({title: `Ajudar a ${eq}?`, text: `Não és da ${eq}, mas podes registar trabalho nesta parte. Ficas como operador e o trabalho fica com o teu nome, marcado como ajuda.`, ok: 'Sim, ajudar'})) return;
+  registar(ped.id, pc.id, t.id, true);
+}
+function registar(pedidoId, pecaId, tarefaId, jaAjuda) {
   const p = planoAtual(), {pedido, peca, tarefa} = achar(p, pedidoId, pecaId, tarefaId), pessoa = pessoaAtual();
   if (!tarefa || !pessoa) return;
   const falta = Math.max(0, tarefa.qty - tarefa.feito);
@@ -177,7 +184,7 @@ function registar(pedidoId, pecaId, tarefaId) {
       const msg = validarEntrada(p, e);
       if (msg) { erro.textContent = msg; return; }
       if (qtd > 0 && tarefa.feito + qtd > tarefa.qty && !await ask({title: `Isto passa das ${fmt(tarefa.qty)}`, text: `Já estão feitas ${fmt(tarefa.feito)} de ${fmt(tarefa.qty)}; com estas ${fmt(qtd)} ficam ${fmt(tarefa.feito + qtd)}. Confirmas? (Se um colega já registou parte, pede-lhe o trabalho dele.)`, ok: 'Sim, registar', no: 'Corrigir'})) return;
-      if (!tarefa.ops.includes(pessoa.id)) {
+      if (!tarefa.ops.includes(pessoa.id) && !jaAjuda) {
         if (!await ask({title: 'Ficas como operador?', text: `Esta peça ainda não tinha ninguém da ${nomeEquipa(p, tarefa.equipa)}. Ao registar, ficas como operador dela.`, ok: 'Sim, registar'})) return;
       }
       DB.entradas.push(e); salvar(); close(); render();

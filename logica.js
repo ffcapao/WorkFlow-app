@@ -469,7 +469,7 @@ function aplicarEntrada(p, e, recebidoEm) {
   }
   const {pedido, peca, tarefa} = achar(p, e.pedido, e.peca, e.tarefa);
   if (!tarefa) return {erro: 'Tarefa não encontrada no plano.', motivo: 'nao_encontrada'};
-  const eq = equipaDe(p, tarefa.equipa), det = [];
+  const eq = equipaDe(p, tarefa.equipa), det = [], quem = pessoaDe(p, e.pessoa.id), ajuda = !!quem && quem.equipa !== tarefa.equipa;
   if (!tarefa.ops.includes(e.pessoa.id)) {
     tarefa.ops.push(e.pessoa.id); det.push({o: 'Operador', antes: '', depois: e.pessoa.nome});
   }
@@ -482,9 +482,9 @@ function aplicarEntrada(p, e, recebidoEm) {
     if (!tarefa.estadoTs || e.ts >= tarefa.estadoTs) { det.push({o: 'Estado', antes: ESTADO_NOME[tarefa.estado], depois: ESTADO_NOME[e.estado]}); tarefa.estado = e.estado; tarefa.estadoTs = e.ts; }
     else avisos.push('estado mais antigo do que o atual (ignorado)');
   }
-  tarefa.regs.push({id: e.id, ts: e.ts, pessoa: e.pessoa.id, pessoaNome: e.pessoa.nome, qtd: e.qtd || 0, tempo: e.tempo || 0, estado: e.estado || null, nota: e.nota || ''});
+  tarefa.regs.push({id: e.id, ts: e.ts, pessoa: e.pessoa.id, pessoaNome: e.pessoa.nome, qtd: e.qtd || 0, tempo: e.tempo || 0, estado: e.estado || null, nota: e.nota || '', ...(ajuda ? {ajuda: true} : {})});
   const nm = `${eq ? eq.nome : '?'} · ${peca.pn || peca.nome} (${pedido.ipo || 'sem IPO'})`;
-  const partes = [e.qtd ? `${e.qtd > 0 ? '+' : ''}${e.qtd} un.` : '', e.tempo ? fmtTempo(e.tempo) : '', e.estado ? ESTADO_NOME[e.estado] : ''].filter(Boolean).join(' · ');
+  const partes = [e.qtd ? `${e.qtd > 0 ? '+' : ''}${e.qtd} un.` : '', e.tempo ? fmtTempo(e.tempo) : '', e.estado ? ESTADO_NOME[e.estado] : '', ajuda ? 'ajuda' : ''].filter(Boolean).join(' · ');
   logH(p, e.pessoa, 'trabalho', `${nm}: ${partes || 'registo'}`, {id: 'h' + e.id, ts: e.ts, recebidoEm, alvo: {pedido: pedido.id, peca: peca.id, tarefa: tarefa.id}, detalhes: det});
   if (String(e.nota || '').trim()) addNota(p, {pedido: pedido.id, peca: peca.id, texto: e.nota, id: e.id + 'n', ts: e.ts}, e.pessoa, recebidoEm);
   p.aplicados.push(e.id);

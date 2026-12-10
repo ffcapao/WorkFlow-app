@@ -20,7 +20,7 @@ function itemTarefa(p, x, me, de) {
   const cron = DB.timers && DB.timers[tarefa.id];
   return h('button', {class: 'it' + (tarefa.estado === 'feito' ? ' dim' : ''), type: 'button', onclick: () => go('pedido', {pedido: pedido.id, foco: peca.id, de})},
     h('div', {class: 'tx'}, h('b', null, tituloPeca(peca)),
-      h('small', null, [(pedido.ipo || 'Sem IPO') + (pedido.estadoIpo === 'fechada' ? ' (fechada)' : ''), peca.pn, eq ? eq.nome : '', x.porPegar ? 'por pegar' : ''].filter(Boolean).join(' · ')),
+      h('small', null, [(pedido.ipo || 'Sem IPO') + (pedido.estadoIpo === 'fechada' ? ' (fechada)' : ''), peca.pn, eq ? (tarefa.equipa !== me.equipa ? `a ajudar a ${eq.nome}` : eq.nome) : '', x.porPegar ? 'por pegar' : ''].filter(Boolean).join(' · ')),
       h('div', {style: 'margin-top:6px'}, barra(pct, tarefa.estado)),
       cron ? h('small', {style: 'color:var(--ac)'}, '⏱ ', h('span', {'data-cron': cron}, cronTexto(cron))) : null),
     h('div', {class: 'rt'}, estadoTag(tarefa.estado, true), h('b', {class: 'nw', style: 'font-size:14px'}, `${fmt(tarefa.feito)}/${fmt(tarefa.qty)}`), hoje ? h('small', null, `hoje +${hoje}`) : null),

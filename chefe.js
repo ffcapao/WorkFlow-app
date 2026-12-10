@@ -153,7 +153,7 @@ function escolhaEquipas(p, tarefas, aoMudar, ctx) {
   ctx = ctx || {};
   const box = h('div', {class: 'tsels'});
   const desenhar = () => box.replaceChildren(...p.equipas.filter(e => !e.arquivada || tarefas.some(t => t.equipa === e.id)).map(e => {
-    const t = tarefas.find(x => x.equipa === e.id), temPessoas = p.pessoas.some(x => !x.arquivada && x.equipa === e.id);
+    const t = tarefas.find(x => x.equipa === e.id), temPessoas = p.pessoas.some(x => !x.arquivada);
     const ops = t ? t.ops.map(id => pessoaDe(p, id)).filter(Boolean) : [];
     return h('div', {class: 'eq-card' + (t ? ' on' : ''), style: `--c:${e.cor}`, 'data-equipa': e.nome},
       h('div', {class: 'eq-hd'},
@@ -163,28 +163,37 @@ function escolhaEquipas(p, tarefas, aoMudar, ctx) {
         }}, h('span', {class: 'ck'}, svg(CK, 14)), h('b', null, e.nome)),
         t && temPessoas ? btn('eq-pbtn', 'Pessoas', () => escolherPessoas(p, e, t, ctx, () => { desenhar(); aoMudar && aoMudar(); }), {'aria-label': `Pessoas da ${e.nome}`}) : null),
       t ? h('div', {class: 'eq-pp'}, ops.length
-        ? [h('span', {class: 'avs'}, ops.slice(0, 3).map(x => avatar(x.nome, e.cor)), ops.length > 3 ? h('span', {class: 'av mais'}, `+${ops.length - 3}`) : null),
+        ? [h('span', {class: 'avs'}, ops.slice(0, 3).map(x => avatar(x.nome, x.equipa === e.id ? e.cor : (equipaDe(p, x.equipa) || {cor: 'var(--mu)'}).cor)), ops.length > 3 ? h('span', {class: 'av mais'}, `+${ops.length - 3}`) : null),
           h('span', {class: 'eq-nm'}, ops.length <= 3 ? ops.map(x => x.nome.split(' ')[0]).join(', ') : `${ops.slice(0, 2).map(x => x.nome.split(' ')[0]).join(', ')} +${ops.length - 2}`)]
-        : h('span', {class: 'eq-nm mu'}, temPessoas ? 'Por pegar · toda a equipa vê' : 'Por pegar · a equipa ainda não tem pessoas')) : null);
+        : h('span', {class: 'eq-nm mu'}, p.pessoas.some(x => !x.arquivada && x.equipa === e.id) ? 'Por pegar · toda a equipa vê' : 'Por pegar · a equipa ainda não tem pessoas')) : null);
   }));
   desenhar();
   return box;
 }
-// folha "Pessoas da <equipa>": procurar, todas/nenhuma, escolhidas → já trabalharam neste PN → outras
+// folha "Pessoas da <equipa>": procurar, todas/nenhuma, escolhidas → já trabalharam neste PN → outras → de outras equipas (ajuda)
 function escolherPessoas(p, e, t, ctx, aoFechar) {
-  const todas = p.pessoas.filter(x => !x.arquivada && x.equipa === e.id).sort((a, b) => a.nome.localeCompare(b.nome, 'pt'));
+  const porNome = (a, b) => a.nome.localeCompare(b.nome, 'pt');
+  const todas = p.pessoas.filter(x => !x.arquivada && x.equipa === e.id).sort(porNome);
+  const fora = p.pessoas.filter(x => (!x.arquivada || t.ops.includes(x.id)) && x.equipa !== e.id).sort(porNome);
   const noPN = pessoasNoPN(p, ctx.pn ? ctx.pn() : '', e.id);
   const sel = new Set(t.ops), q = h('input', {class: 'in', type: 'search', placeholder: 'Procurar nome…', 'aria-label': 'Procurar nome', style: 'border-radius:999px'});
+  let verFora = fora.some(x => sel.has(x.id));
   const lista = h('div', {class: 'ps-lista'}), conta = h('span', {class: 'sub', style: 'margin-left:auto'});
+  const corDe = x => { const q = equipaDe(p, x.equipa); return q ? q.cor : 'var(--mu)'; };
   const linha = x => h('button', {class: 'ps-row' + (sel.has(x.id) ? ' on' : ''), type: 'button', 'aria-pressed': sel.has(x.id) ? 'true' : 'false', onclick: () => { if (sel.has(x.id)) sel.delete(x.id); else sel.add(x.id); desenhar(); }},
-    h('span', {class: 'ck'}, svg(CK, 15)), avatar(x.nome, e.cor, 'grande'), h('b', null, x.nome), noPN[x.id] ? h('small', null, noPN[x.id] === 1 ? '1 vez' : `${noPN[x.id]} vezes`) : null);
+    h('span', {class: 'ck'}, svg(CK, 15)), avatar(x.nome, corDe(x), 'grande'), h('b', null, x.nome),
+    x.equipa !== e.id ? h('small', null, `ajuda · ${x.equipa && equipaDe(p, x.equipa) ? nomeEquipa(p, x.equipa) : 'sem equipa'}`) : noPN[x.id] ? h('small', null, noPN[x.id] === 1 ? '1 vez' : `${noPN[x.id]} vezes`) : null);
   const desenhar = () => {
-    const vis = todas.filter(x => !q.value || bate(x.nome, q.value));
-    const esc = vis.filter(x => t.ops.includes(x.id) && sel.has(x.id)), novas = vis.filter(x => !esc.includes(x));
+    const bateQ = x => !q.value || bate(x.nome, q.value);
+    const vis = todas.filter(bateQ), visF = fora.filter(bateQ);
+    const esc = [...vis, ...visF].filter(x => t.ops.includes(x.id) && sel.has(x.id)), novas = vis.filter(x => !esc.includes(x));
     const ja = novas.filter(x => noPN[x.id]).sort((a, b) => noPN[b.id] - noPN[a.id]), outras = novas.filter(x => !noPN[x.id]);
+    const restoF = visF.filter(x => !esc.includes(x)), abertoF = verFora || !!q.value;
     const grupo = (tit, xs) => xs.length ? [h('div', {class: 'ps-grp'}, tit), xs.map(linha)] : null;
     lista.replaceChildren(...[grupo('Escolhidas', esc), grupo(`Já trabalharam no ${ctx.pn && ctx.pn() ? ctx.pn() : 'Part-Number'}`, ja), grupo(esc.length || ja.length ? 'Outras' : 'Pessoas', outras),
-      vis.length ? null : h('div', {class: 'empty'}, 'Ninguém com esse nome.')].flat(Infinity).filter(Boolean));
+      restoF.length ? (abertoF ? grupo('De outras equipas (ajuda)', restoF)
+        : btn('ps-fora', `De outras equipas (${restoF.length}) ▾`, () => { verFora = true; desenhar(); }, {'data-acao': 'ver-outras-equipas'})) : null,
+      vis.length || visF.length ? null : h('div', {class: 'empty'}, 'Ninguém com esse nome.')].flat(Infinity).filter(Boolean));
     conta.textContent = sel.size ? `${sel.size} escolhida(s)` : 'por pegar';
   };
   q.addEventListener('input', desenhar);
@@ -195,7 +204,7 @@ function escolherPessoas(p, e, t, ctx, aoFechar) {
     h('div', {class: 'chips'}, btn('chip', `Todas (${todas.length})`, () => { todas.forEach(x => sel.add(x.id)); desenhar(); }), btn('chip', 'Nenhuma · por pegar', () => { sel.clear(); desenhar(); })),
     lista,
     btn('btn block', 'Pronto', () => close(), {'data-acao': 'pessoas-pronto'})],
-  () => { t.ops.splice(0, t.ops.length, ...todas.filter(x => sel.has(x.id)).map(x => x.id), ...t.ops.filter(id => !todas.some(x => x.id === id) && sel.has(id))); aoFechar && aoFechar(); });
+  () => { const ordem = [...todas, ...fora].filter(x => sel.has(x.id)).map(x => x.id); t.ops.splice(0, t.ops.length, ...ordem, ...t.ops.filter(id => sel.has(id) && !ordem.includes(id))); aoFechar && aoFechar(); });
   desenhar();
 }
 function campoInput(p, c, valor, aoMudar, opts) {

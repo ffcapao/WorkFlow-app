@@ -1,6 +1,6 @@
 /* WorkFlow — service worker: funciona sem internet. Network-first para os próprios ficheiros; nunca pede nada fora da app.
    Subir o número da cache a cada versão nova. Um ficheiro novo tem de entrar na lista. */
-const CACHE = 'workflow-v12';
+const CACHE = 'workflow-v13';
 const FICHEIROS = ['./', 'index.html', 'estilo.css', 'base.js', 'logica.js', 'xlsx.js', 'qr.js', 'dados.js', 'ecras.js', 'chefe.js', 'equipa.js', 'navegacao.js',
   'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FICHEIROS)).then(() => self.skipWaiting())); });

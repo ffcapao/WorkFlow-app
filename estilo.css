@@ -267,3 +267,15 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13.5px}
 .eq-add{display:flex;align-items:center;gap:6px;color:var(--ac);font-weight:600;font-size:13.5px;padding:12px 16px;border-top:1px solid var(--ln);background:transparent;text-align:left}
 .eq-arq{margin-top:16px}.eq-arq summary{cursor:pointer;color:var(--mu);font-weight:600;padding:8px 0}
 .av.enorme{width:52px;height:52px;font-size:18px;border:0}
+/* Quem és? */
+.qm-grp{background:var(--sf);border:1px solid var(--ln);border-radius:16px;overflow:hidden;display:grid}
+.qm-hd{display:flex;align-items:center;gap:8px;padding:11px 14px 9px;font-size:14px;background:linear-gradient(180deg,color-mix(in srgb,var(--c) 16%,transparent),transparent)}
+.qm-hd small{margin-left:auto;color:var(--mu);font-size:12px}
+.qm-r{display:flex;align-items:center;gap:12px;padding:10px 14px;min-height:58px;border-top:1px solid var(--ln);background:transparent;text-align:left;width:100%;--tap:.985}
+.qm-r b{flex:1;min-width:0;font-size:15.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qm-r small{color:var(--mu);font-size:12px;display:inline-flex;align-items:center;gap:4px}
+.qm-seta{color:var(--mu);font-size:20px;line-height:1}
+.qm-pin{display:grid;justify-items:center;gap:6px;text-align:center;margin-top:10px}
+.qm-pin h1{font-size:26px}
+.av.enorme.qm-av{width:72px;height:72px;font-size:24px}
+.ps-fora{color:var(--ac);font-weight:600;font-size:13.5px;padding:12px 10px;text-align:left;background:transparent;border-top:1px dashed var(--ln);margin-top:6px}

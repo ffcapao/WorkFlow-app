@@ -298,3 +298,4 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13.5px}
 .lc-lbl{font-size:12px;color:var(--mu);font-weight:600;margin-right:4px}
 .lc-row .chip.sm{padding:5px 11px;font-size:12.5px}
 .lc-igual{font-size:12px;color:var(--mu);margin-left:4px}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:8px}.duo .btn{justify-content:center;padding-left:10px;padding-right:10px;white-space:nowrap}.duo .btn svg{flex:none}

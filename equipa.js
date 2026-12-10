@@ -123,11 +123,18 @@ function mostrarMeuTrabalhoQR() {
   mostrarQR(`Trabalho de ${me.nome}`, JSON.stringify(ficheiroTrabalho(lista, me)), 'O chefe (Envios → Ler trabalho por QR) ou um colega (Enviar → Ler QR) aponta a câmara para aqui.',
     pend.length ? {label: 'O chefe já leu: marcar como enviado', fn: () => { const em = agora(); for (const e of pend) e._env = em; DB.ultimoEnvio = em; salvar(); render(); toast('Marcado como enviado.'); }} : null);
 }
-function lerQREquipa() { lerQR('Ler QR (plano do chefe ou trabalho de um colega)', t => abrirPlanoNovo([{nome: 'QR', texto: t}])); }
+// ler um QR: cada botão diz o que espera, mas abre na mesma o que for (e avisa se era outra coisa)
+function lerQREquipa(espera) {
+  lerQR(espera === 'plano' ? 'Ler o QR do plano do chefe' : 'Ler o QR do trabalho de um colega', t => {
+    const r = lerFicheiro(t), tipo = r.erro ? null : r.tipo;
+    if (tipo && tipo !== espera) toast(tipo === 'plano' ? 'Este QR era o plano do chefe: abri-o como plano.' : tipo === 'trabalho' ? 'Este QR era o trabalho de um colega: abri-o como colega.' : '');
+    abrirPlanoNovo([{nome: 'QR', texto: t}]);
+  });
+}
 async function abrirTrabalhoColegaUI() {
   const fs = await escolherFicheiros(true); if (!fs.length) return;
   const bons = [];
-  for (const f of fs) { const r = lerFicheiro(f.texto); if (r.erro) { toast(`${f.nome}: ${r.erro}`); return; } if (r.tipo !== 'trabalho') { toast(r.tipo === 'plano' ? 'Isto é um plano do chefe: usa "Abrir plano novo".' : 'Isto é uma cópia de segurança: usa "Restaurar".'); return; } bons.push(r.dados); }
+  for (const f of fs) { const r = lerFicheiro(f.texto); if (r.erro) { toast(`${f.nome}: ${r.erro}`); return; } if (r.tipo !== 'trabalho') { toast(r.tipo === 'plano' ? 'Isto é um plano do chefe: usa "Abrir ficheiro" no cartão "Plano do chefe".' : 'Isto é uma cópia de segurança: usa "Restaurar".'); return; } bons.push(r.dados); }
   abrirTrabalhoColega(bons);
 }
 // trabalho partilhado por colegas que conta numa tarefa: [{nome, un, em}]
@@ -157,8 +164,7 @@ function vEnviar() {
       pend.length ? h('div', {class: 'tl'}, pend.slice(-5).reverse().map(e => h('div', null, h('b', null, quando(e.ts)), ' · ', e.tipo === 'nota' ? `nota: “${e.nota}”` : e.tipo === 'ipo' ? `IPO ${e.estadoIpo === 'fechada' ? 'fechada' : 'reaberta'}` : [e.qtd ? `${e.qtd > 0 ? '+' : ''}${e.qtd} un.` : '', e.tempo ? fmtTempo(e.tempo) : '', e.estado ? ESTADO_NOME[e.estado] : ''].filter(Boolean).join(' · ')))) : null,
       btn('btn block', [svg(ICON.upload, 18), 'Enviar o meu trabalho'], enviarMeuTrabalho, {disabled: pend.length ? null : true, 'data-acao': 'enviar-trabalho'}),
       h('div', {class: 'sub'}, 'Abre a partilha do telemóvel: manda o ficheiro para o grupo (o chefe junta-o ao plano e os colegas ficam a saber quanto fizeste). Pode ir para os dois: nada conta a dobrar.'),
-      h('div', {class: 'row'}, btn('btn g', [svg(ICON.qr, 16), 'Mostrar em QR'], mostrarMeuTrabalhoQR, {'data-acao': 'mostrar-qr', disabled: (DB.entradas || []).length ? null : true}),
-        btn('btn g', [svg(ICON.scan, 16), 'Ler QR'], lerQREquipa, {'data-acao': 'ler-qr'})),
+      btn('btn g block', [svg(ICON.qr, 16), 'Mostrar em QR'], mostrarMeuTrabalhoQR, {'data-acao': 'mostrar-qr', disabled: (DB.entradas || []).length ? null : true}),
       !pend.length && (DB.entradas || []).some(e => e._env) ? btn('link small', `Partilhar outra vez (${(DB.entradas || []).filter(e => e._env).length} registo(s) que o chefe ainda não juntou)`, partilharOutraVez, {'data-acao': 'partilhar-outra-vez'}) : null),
     h('div', {class: 'card stack', style: 'margin-top:12px'}, h('b', {style: 'font-size:16px'}, 'Trabalho dos colegas'),
       (() => {
@@ -167,11 +173,13 @@ function vEnviar() {
         return por.size ? h('div', {class: 'tl'}, [...por.values()].map(x => h('div', {'data-colega': x.nome}, h('b', null, x.nome), ` · ${x.n} registo(s)${x.un ? ` · ${fmt(x.un)} un.` : ''} · partilhado ${quando(x.em)}`)))
           : h('div', {class: 'sub'}, 'Quando um colega te mandar o trabalho dele, abre-o aqui: os números deste telemóvel passam a contar com o que ele já fez.');
       })(),
-      btn('btn g block', [svg(ICON.download, 18), 'Abrir trabalho de um colega'], abrirTrabalhoColegaUI, {'data-acao': 'abrir-colega'}),
+      h('div', {class: 'duo'}, btn('btn g', [svg(ICON.scan, 16), 'Ler QR do colega'], () => lerQREquipa('trabalho'), {'data-acao': 'ler-qr-colega'}),
+        btn('btn g', [svg(ICON.download, 16), 'Abrir ficheiro'], abrirTrabalhoColegaUI, {'data-acao': 'abrir-colega', 'aria-label': 'Abrir ficheiro de trabalho de um colega'})),
       (DB.colegas || []).length ? h('div', {class: 'sub'}, 'Só serve para veres os números certos: o trabalho dos colegas nunca vai no teu envio. Sai sozinho quando chegar um plano novo do chefe que já o traga.') : null),
     h('div', {class: 'card stack', style: 'margin-top:12px'}, h('b', {style: 'font-size:16px'}, 'Plano do chefe'),
       h('div', {class: 'sub'}, `Versão ${info.rev || '?'} · enviado por ${info.enviadoPor || '?'} ${quando(info.enviadoEm)} · aberto ${quando(info.abertoEm)}`),
-      btn('btn g block', [svg(ICON.download, 18), 'Abrir plano novo'], abrirPlanoNovo, {'data-acao': 'abrir-plano'}),
+      h('div', {class: 'duo'}, btn('btn g', [svg(ICON.scan, 16), 'Ler QR do plano'], () => lerQREquipa('plano'), {'data-acao': 'ler-qr-plano'}),
+        btn('btn g', [svg(ICON.download, 16), 'Abrir ficheiro'], () => abrirPlanoNovo(), {'data-acao': 'abrir-plano', 'aria-label': 'Abrir ficheiro do plano novo'})),
       h('div', {class: 'sub'}, 'O que registaste e ainda não chegou ao chefe não se perde ao abrir um plano novo.')),
     h('div', {class: 'card stack', style: 'margin-top:12px'}, h('b', {style: 'font-size:16px'}, 'Cópia de segurança'),
       h('div', {class: 'sub'}, DB.ultimaCopia ? `Última: ${quando(DB.ultimaCopia)}.` : 'Ainda não guardaste nenhuma.'),

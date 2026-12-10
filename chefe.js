@@ -136,7 +136,7 @@ function vPedidos() {
     h('div', {class: 'tools'}, q, sel('equipa', 'Todas as equipas', p.equipas), sel('estado', 'Todos os estados', ESTADOS), sel('pessoa', 'Todas as pessoas', p.pessoas),
       h('div', {class: 'chips'}, chipsVer(f, p.pedidos))),
     p.pedidos.length ? (linhas.length ? h('div', {class: 'tbl-wrap'}, h('table', {class: 'tbl'},
-      h('thead', null, h('tr', null, h('th', null, 'IPO'), h('th', null, 'Part-Number'), h('th', null, 'Peça'), camposPeca.map(c => h('th', null, c.nome)), h('th', {class: 'n'}, 'QTY'), h('th', null, 'Equipas'), h('th', null, 'Estado'), h('th', null, ''))),
+      h('thead', null, h('tr', null, h('th', null, 'IPO'), h('th', null, 'Part-Number'), h('th', null, 'Peça'), camposPeca.map(c => h('th', null, c.nome)), h('th', {class: 'n'}, 'QTY'), h('th', null, 'Operações'), h('th', null, 'Estado'), h('th', null, ''))),
       h('tbody', null, linhas))) : h('div', {class: 'empty'}, 'Nenhuma IPO com estes filtros.'))
       : h('div', {class: 'empty'}, 'Ainda não há IPOs. Carregue em "Novas IPOs" para criar as primeiras.')];
 }

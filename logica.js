@@ -437,7 +437,7 @@ function arquivarIpos(p, ids, antesDe, autor) {
   return {ok: n};
 }
 
-// fechar a IPO: só quando todas as equipas de todas as peças concluíram
+// fechar a IPO: só quando todas as operações (equipas) de todas as peças estão fechadas (Concluído)
 function podeFecharIpo(ped) { return ped.pecas.length > 0 && ped.pecas.every(pc => pc.tarefas.length > 0 && pc.tarefas.every(t => t.estado === 'feito')); }
 function podeRegistar(p, pessoaId, tarefa) { const x = pessoaDe(p, pessoaId); return !!x && (tarefa.ops.includes(pessoaId) || x.equipa === tarefa.equipa); }
 
@@ -458,7 +458,7 @@ function validarEntrada(p, e) {
   if (e.tipo === 'nota') return String(e.nota || '').trim() ? null : 'Escreva a nota.';
   if (e.tipo === 'ipo') {
     const ped = pedidoDe(p, e.pedido); if (!ped) return 'Esta IPO já não existe no plano.';
-    if (e.estadoIpo === 'fechada' && !podeFecharIpo(ped)) return 'Só se pode fechar a IPO quando todas as equipas tiverem concluído.';
+    if (e.estadoIpo === 'fechada' && !podeFecharIpo(ped)) return 'Só se pode fechar a IPO quando todas as operações estiverem fechadas.';
     return null;
   }
   const {tarefa} = achar(p, e.pedido, e.peca, e.tarefa);
@@ -645,7 +645,7 @@ function linhasExcel(p) {
   const equipas = p.equipas.filter(e => !e.arquivada || p.pedidos.some(ped => ped.pecas.some(pc => pc.tarefas.some(t => t.equipa === e.id))));
   const campos = p.campos.filter(c => !c.arquivado);
   const colunas = [{t: 'IPO', w: 14}, {t: 'Estado IPO', w: 11}, ...campos.map(c => ({t: c.nome, w: 16})), {t: 'Part-Number', w: 16}, {t: 'Sub-peça (Name)', w: 30}, {t: 'QTY', w: 7},
-    {t: 'Equipas', w: 16}, {t: 'Estado da peça', w: 14}];
+    {t: 'Operações', w: 16}, {t: 'Estado da peça', w: 14}];
   for (const e of equipas) colunas.push({t: `${e.nome} Operadores`, w: 18}, {t: `Qª Produzida ${e.nome}`, w: 12}, {t: `Status ${e.nome}`, w: 14}, {t: `Tempo ${e.nome} (min)`, w: 12});
   colunas.push({t: 'Criado por', w: 14}, {t: 'Criado em', w: 17}, {t: 'Notas', w: 40});
   const linhas = [];

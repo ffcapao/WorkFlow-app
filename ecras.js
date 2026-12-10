@@ -58,7 +58,7 @@ function vPedido() {
         h('div', {style: 'margin:8px 0 10px'}, barra(prog.pct, est)),
         camposPed.length ? h('div', {class: 'stack small'}, camposPed.map(([k, v]) => h('div', {class: 'row'}, h('span', {class: 'muted'}, k), h('span', {class: 'spacer'}), h('b', null, v)))) : ped.pecas.length > 1 ? h('div', {class: 'muted small'}, `${ped.pecas.length} peças`) : null),
       h('div', {class: 'card'}, h('div', {class: 'row', style: 'margin-bottom:8px'}, h('b', null, 'Notas'), h('span', {class: 'spacer'}), btn('btn g sm', [svg(ICON.note, 16), 'Escrever nota'], () => escreverNota(ped))), notasEl)),
-    ped.pecas.length > 1 ? h('div', {class: 'sec'}, `Peças (${ped.pecas.length})`) : h('div', {class: 'sec'}, 'Equipas'),
+    ped.pecas.length > 1 ? h('div', {class: 'sec'}, `Peças (${ped.pecas.length})`) : h('div', {class: 'sec'}, 'Operações'),
     h('div', {class: 'stack'}, ped.pecas.map(pc => cartaoPeca(p, ped, pc, chefe, pessoa)))];
 }
 function cartaoPeca(p, ped, pc, chefe, pessoa) {
@@ -78,14 +78,18 @@ function linhaTarefa(p, ped, pc, t, chefe, pessoa) {
     h('div', {class: 'tl', style: 'padding:0 0 10px'}, [...t.regs].reverse().map(r => h('div', null, h('b', null, r.pessoaNome), r.ajuda ? ' (ajuda)' : '', ` · ${quando(r.ts)}`,
       [r.qtd ? ` · ${r.qtd > 0 ? '+' : ''}${r.qtd} un.` : '', r.tempo ? ` · ${fmtTempo(r.tempo)}` : '', r.estado ? ` · ${ESTADO_NOME[r.estado]}` : '', r.nota ? ` · “${r.nota}”` : ''].join(''))))) : null;
   return h('div', {style: `border:1px solid var(--ln);border-radius:12px;padding:10px 12px;${minha ? 'background:color-mix(in srgb,var(--ac) 6%,transparent);border-color:color-mix(in srgb,var(--ac) 40%,transparent)' : ''}`},
-    h('div', {class: 'row'}, equipaPill(eq), minha ? h('span', {class: 'sub', style: 'color:var(--ac);font-weight:650'}, pessoa.equipa === t.equipa ? 'A tua parte' : 'A ajudar') : null,
+    h('div', {class: 'row'}, equipaPill(eq), minha ? h('span', {class: 'sub', style: 'color:var(--ac);font-weight:650'}, pessoa.equipa === t.equipa ? 'A tua operação' : 'A ajudar') : null,
       h('span', {class: 'sub'}, t.ops.length ? t.ops.map(o => nomePessoa(p, o)).join(' · ') : 'por pegar'), h('span', {class: 'spacer'}), estadoTag(t.estado)),
     h('div', {class: 'row', style: 'margin-top:8px'}, h('b', {class: 'nw'}, `${fmt(t.feito)} / ${fmt(t.qty)}`), h('div', {style: 'flex:1;min-width:80px'}, barra(pct, t.estado)),
       h('span', {class: 'sub nw'}, `${fmtTempo(t.tempo)}${t.feito && t.tempo ? ` · ${(t.tempo / t.feito).toFixed(1).replace('.', ',')} min/un.` : ''}`)),
     cron && minha ? h('div', {class: 'sub', style: 'margin-top:6px;color:var(--ac)'}, '⏱ Cronómetro a contar: ', h('b', {'data-cron': cron}, cronTexto(cron))) : null,
+    t.estado === 'feito' ? (() => { const r = [...t.regs].reverse().find(x => x.estado === 'feito');
+      return h('div', {class: 'sub', style: 'margin-top:6px', 'data-op': 'fechada'}, '✓ Operação fechada', r ? [' por ', h('b', null, r.pessoaNome), ` · ${quando(r.ts)}`] : null); })() : null,
     minha || chefe || (pessoa && ped.estadoIpo !== 'fechada' && t.estado !== 'feito') ? h('div', {class: 'row', style: 'margin-top:8px'},
       minha ? btn('btn sm', 'Registar trabalho', () => registar(ped.id, pc.id, t.id)) : null,
-      !minha && !chefe && pessoa ? btn('btn g sm', 'Ajudar nesta parte', () => ajudarParte(p, ped, pc, t, pessoa), {'data-acao': 'ajudar'}) : null,
+      minha && t.estado !== 'feito' ? btn('btn g sm', [svg(ICON.check, 16), 'Fechar operação'], () => fecharOperacao(ped.id, pc.id, t.id), {'data-acao': 'fechar-operacao'}) : null,
+      minha && t.estado === 'feito' ? btn('btn g sm', 'Reabrir operação', () => reabrirOperacao(ped.id, pc.id, t.id), {'data-acao': 'reabrir-operacao'}) : null,
+      !minha && !chefe && pessoa ? btn('btn g sm', 'Ajudar nesta operação', () => ajudarParte(p, ped, pc, t, pessoa), {'data-acao': 'ajudar'}) : null,
       chefe ? btn('btn g sm', 'Corrigir', () => corrigir(ped.id, pc.id, t.id)) : null) : null,
     regs);
 }
@@ -101,8 +105,9 @@ async function escreverNota(ped) {
   salvar(); render(); toast('Nota guardada. Vai com o próximo "Enviar o meu trabalho".');
 }
 
-/* ---------- fechar a IPO (equipa) ---------- */
-// "Fechar IPO" aparece a quem é de uma equipa da IPO; só funciona quando todas as equipas concluíram.
+/* ---------- fechar operações e a IPO (equipa) ---------- */
+// cada equipa fecha a sua operação (= marcar "Concluído", com tempo); a IPO só fecha depois de todas, e nunca sozinha:
+// a app pergunta à última. "Fechar IPO" aparece a quem é de uma equipa da IPO, quando todas as operações estão fechadas.
 // Quem fechou pode reabrir enquanto não enviou; depois disso só o chefe (em Editar).
 function fechoPorEnviar(pedId) { return (DB.entradas || []).find(e => e.tipo === 'ipo' && e.pedido === pedId && !e._env && e.estadoIpo === 'fechada') || null; }
 function acoesIpoEquipa(p, ped, pessoa) {
@@ -114,9 +119,40 @@ function acoesIpoEquipa(p, ped, pessoa) {
     }, {'data-acao': 'reabrir-ipo'})) : null;
   }
   if (!ped.pecas.some(pc => pc.tarefas.some(t => podeRegistar(p, pessoa.id, t)))) return null;
-  const pode = podeFecharIpo(ped);
-  return h('div', {class: 'stack', style: 'justify-items:end;gap:4px'}, btn('btn sm', [svg(ICON.check, 16), 'Fechar IPO'], () => fecharIpo(ped.id), {disabled: pode ? null : true, 'data-acao': 'fechar-ipo'}),
-    pode ? null : h('span', {class: 'sub'}, 'Só depois de todas as equipas concluírem'));
+  const ts = ped.pecas.flatMap(pc => pc.tarefas), nf = ts.filter(t => t.estado === 'feito').length;
+  if (!podeFecharIpo(ped)) return h('div', {class: 'stack', style: 'justify-items:end;gap:4px', 'data-ipo': 'operacoes'},
+    h('span', {class: 'st ipo'}, `${nf} de ${ts.length} operações fechadas`), h('span', {class: 'sub'}, 'A IPO fecha depois de todas'));
+  return h('div', {class: 'stack', style: 'justify-items:end;gap:4px'}, btn('btn sm', [svg(ICON.check, 16), 'Fechar IPO'], () => fecharIpo(ped.id), {'data-acao': 'fechar-ipo'}),
+    h('span', {class: 'sub'}, 'Todas as operações fechadas'));
+}
+// depois de fechar a última operação que faltava: pergunta (nunca fecha sozinha)
+async function perguntarFecharIpo(pedId) {
+  const ped = pedidoDe(planoAtual(), pedId);
+  if (!ped || ped.estadoIpo === 'fechada' || !podeFecharIpo(ped)) return false;
+  const p = planoAtual(), eqs = [...new Set(ped.pecas.flatMap(pc => pc.tarefas.map(t => nomeEquipa(p, t.equipa))))];
+  const quem = eqs.length > 1 ? `A ${eqs.slice(0, -1).join(', a ')} e a ${eqs.at(-1)} já fecharam as operações` : `A ${eqs[0]} já fechou a operação`;
+  if (await ask({title: 'Todas as operações estão fechadas', text: `${quem} da ${ped.ipo || 'IPO'}.\nFechar também a IPO?`, ok: 'Fechar IPO', no: 'Agora não'})) { fecharIpo(ped.id, true); return true; }
+  return false;
+}
+async function fecharOperacao(pedidoId, pecaId, tarefaId) {
+  const p = planoAtual(), {pedido, peca, tarefa} = achar(p, pedidoId, pecaId, tarefaId), pessoa = pessoaAtual();
+  if (!tarefa || !pessoa) return;
+  if (!tarefa.tempo) { toast('Para fechar a operação, regista o tempo que demorou.'); registar(pedidoId, pecaId, tarefaId, false, 'feito'); return; }
+  const eq = nomeEquipa(p, tarefa.equipa), falta = tarefa.qty - tarefa.feito;
+  if (!await ask({title: `Fechar a operação ${eq}?`, text: `${pedido.ipo || 'Sem IPO'} · ${tituloPeca(peca)}\n${fmt(tarefa.feito)} de ${fmt(tarefa.qty)} un. · ${fmtTempo(tarefa.tempo)}${falta > 0 ? `\nAinda faltam ${fmt(falta)} un.` : ''}\n\nFica registado com o teu nome e vai com o próximo "Enviar o meu trabalho". Podes reabrir se for preciso.`, ok: 'Fechar operação'})) return;
+  if (!tarefa.ops.includes(pessoa.id) && !await ask({title: 'Ficas como operador?', text: `Esta operação ainda não tinha ninguém da ${eq}. Ao fechá-la, ficas como operador dela.`, ok: 'Sim, fechar'})) return;
+  const e = novaEntrada(pessoa, {pedido: pedido.id, peca: peca.id, tarefa: tarefa.id}, {qtd: 0, tempo: 0, estado: 'feito', ts: tsDepois(tarefa, agora())});
+  const msg = validarEntrada(p, e); if (msg) { toast(msg); return; }
+  DB.entradas.push(e); salvar(); render();
+  if (!await perguntarFecharIpo(pedido.id)) toast('Operação fechada. Vai com o próximo "Enviar o meu trabalho".');
+}
+async function reabrirOperacao(pedidoId, pecaId, tarefaId) {
+  const p = planoAtual(), {pedido, peca, tarefa} = achar(p, pedidoId, pecaId, tarefaId), pessoa = pessoaAtual();
+  if (!tarefa || !pessoa) return;
+  if (!await ask({title: `Reabrir a operação ${nomeEquipa(p, tarefa.equipa)}?`, text: 'Volta a "Em andamento". Fica registado com o teu nome.', ok: 'Reabrir'})) return;
+  const e = novaEntrada(pessoa, {pedido: pedido.id, peca: peca.id, tarefa: tarefa.id}, {qtd: 0, tempo: 0, estado: 'and', ts: tsDepois(tarefa, agora())});
+  const msg = validarEntrada(p, e); if (msg) { toast(msg); return; }
+  DB.entradas.push(e); salvar(); render(); toast('Operação reaberta.');
 }
 async function fecharIpo(pedId, jaPerguntou) {
   const p = planoAtual(), ped = pedidoDe(p, pedId), pessoa = pessoaAtual(); if (!ped || !pessoa) return;
@@ -131,14 +167,14 @@ async function fecharIpo(pedId, jaPerguntou) {
 // alguém de outra equipa dá uma ajuda: pergunta e abre o Registar (fica como operador, marcado como ajuda)
 async function ajudarParte(p, ped, pc, t, pessoa) {
   const eq = nomeEquipa(p, t.equipa);
-  if (!await ask({title: `Ajudar a ${eq}?`, text: `Não és da ${eq}, mas podes registar trabalho nesta parte. Ficas como operador e o trabalho fica com o teu nome, marcado como ajuda.`, ok: 'Sim, ajudar'})) return;
+  if (!await ask({title: `Ajudar a ${eq}?`, text: `Não és da ${eq}, mas podes registar trabalho nesta operação. Ficas como operador e o trabalho fica com o teu nome, marcado como ajuda.`, ok: 'Sim, ajudar'})) return;
   registar(ped.id, pc.id, t.id, true);
 }
-function registar(pedidoId, pecaId, tarefaId, jaAjuda) {
+function registar(pedidoId, pecaId, tarefaId, jaAjuda, preEstado) {
   const p = planoAtual(), {pedido, peca, tarefa} = achar(p, pedidoId, pecaId, tarefaId), pessoa = pessoaAtual();
   if (!tarefa || !pessoa) return;
   const falta = Math.max(0, tarefa.qty - tarefa.feito);
-  let qtd = 0, estado = tarefa.estado === 'nao' ? 'and' : tarefa.estado;
+  let qtd = 0, estado = preEstado || (tarefa.estado === 'nao' ? 'and' : tarefa.estado);
   const qIn = h('input', {inputmode: 'numeric', value: '0', 'aria-label': 'Quantidade feita agora'});
   const setQ = v => { qtd = Math.max(-tarefa.feito, Math.round(Number(v) || 0)); qIn.value = String(qtd); };
   qIn.addEventListener('input', () => { const v = qIn.value.replace(/[^\d-]/g, ''); qIn.value = v; qtd = Math.max(-tarefa.feito, Number(v) || 0); });
@@ -188,10 +224,8 @@ function registar(pedidoId, pecaId, tarefaId, jaAjuda) {
         if (!await ask({title: 'Ficas como operador?', text: `Esta peça ainda não tinha ninguém da ${nomeEquipa(p, tarefa.equipa)}. Ao registar, ficas como operador dela.`, ok: 'Sim, registar'})) return;
       }
       DB.entradas.push(e); salvar(); close(); render();
-      // concluiu a última equipa que faltava: pergunta (nunca fecha sozinha)
-      const ped2 = e.estado === 'feito' && pedidoDe(planoAtual(), pedido.id);
-      if (ped2 && ped2.estadoIpo !== 'fechada' && podeFecharIpo(ped2)
-        && await ask({title: 'Fechar também a IPO?', text: `Registado. Todas as equipas da ${ped2.ipo || 'IPO'} já concluíram.`, ok: 'Fechar IPO', no: 'Agora não'})) { fecharIpo(ped2.id, true); return; }
+      // fechou a última operação que faltava: pergunta (nunca fecha sozinha)
+      if (e.estado === 'feito' && await perguntarFecharIpo(pedido.id)) return;
       toast('Registado. Não te esqueças de "Enviar" no fim do dia.');
     }, {'data-acao': 'guardar-registo'}))
   ]);

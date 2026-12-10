@@ -49,7 +49,7 @@ function planoVazio() {
   return {v: WF_VERSAO, rev: 0, equipas: [], pessoas: [], chefes: [], campos: camposIniciais(), pedidos: [], hist: [], aplicados: []};
 }
 function equipasIniciais(p, autor) {
-  [['ZUND', 2], ['Laser', 2], ['Prep', 4]].forEach(([n, m]) => addEquipa(p, {nome: n, maxOps: m}, autor));
+  ['ZUND', 'Laser', 'Prep'].forEach(n => addEquipa(p, {nome: n}, autor));
   p.hist = [];   // criar as equipas de partida não conta como alteração do chefe
 }
 
@@ -93,10 +93,10 @@ function textoCampo(p, campoId, valor) {
 }
 
 /* ---------- equipas e pessoas ---------- */
-function addEquipa(p, {nome, cor, maxOps}, autor) {
+function addEquipa(p, {nome, cor}, autor) {
   nome = String(nome || '').trim();
   if (!nomeLivre(p.equipas, nome)) return {erro: 'Já existe uma equipa com esse nome.'};
-  const e = {id: uid(), nome, cor: cor || CORES_EQUIPA[p.equipas.length % CORES_EQUIPA.length], maxOps: Math.max(1, Number(maxOps) || 2), arquivada: false};
+  const e = {id: uid(), nome, cor: cor || CORES_EQUIPA[p.equipas.length % CORES_EQUIPA.length], arquivada: false};   // sem limite de operadores (o antigo campo maxOps é ignorado)
   p.equipas.push(e);
   logH(p, autor, 'equipa', `Equipa criada: ${nome}`);
   return {ok: e};
@@ -109,7 +109,6 @@ function editarEquipa(p, id, patch, autor) {
     if (n !== e.nome) { logH(p, autor, 'equipa', `Equipa renomeada`, {antes: e.nome, depois: n}); e.nome = n; }
   }
   if (patch.cor) e.cor = patch.cor;
-  if (patch.maxOps != null) { const m = Math.max(1, Number(patch.maxOps) || 1); if (m !== e.maxOps) { logH(p, autor, 'equipa', `${e.nome}: operadores por peça`, {antes: String(e.maxOps), depois: String(m)}); e.maxOps = m; } }
   return {ok: e};
 }
 function trabalhoAberto(p, equipaId) {
@@ -199,7 +198,6 @@ function validarPedido(p, dados, excetoId) {
     if (!String(pc.pn || '').trim() && !String(pc.nome || '').trim()) erros.push(`${q}: falta o Part-Number ou o nome.`);
     if (!(Number(pc.qty) > 0)) erros.push(`${q}: a quantidade tem de ser maior que 0.`);
     if (!pc.tarefas || !pc.tarefas.length) erros.push(`${q}: escolha pelo menos uma equipa.`);
-    for (const t of pc.tarefas || []) { const e = equipaDe(p, t.equipa); if (e && (t.ops || []).length > e.maxOps) erros.push(`${q}: a ${e.nome} só pode ter ${e.maxOps} operador(es).`); }
   });
   return erros;
 }
@@ -209,7 +207,7 @@ function criarPedido(p, dados, autor) {
     criadoPor: autor ? autor.id : null, criadoPorNome: autor ? autor.nome : '', criadoEm: agora(), notas: [], pecas: []};
   for (const pc of dados.pecas) ped.pecas.push(novaPeca(pc));
   p.pedidos.push(ped);
-  logH(p, autor, 'pedido', `Pedido criado: ${ped.ipo || 'sem IPO'} (${ped.pecas.length} peça${ped.pecas.length === 1 ? '' : 's'})`, {alvo: {pedido: ped.id}});
+  logH(p, autor, 'pedido', `IPO criada: ${ped.ipo || 'sem IPO'} · ${ped.pecas.map(x => x.pn || x.nome).join(', ')}`, {alvo: {pedido: ped.id}});
   if (dados.nota && String(dados.nota).trim()) addNota(p, {pedido: ped.id, texto: dados.nota}, autor);
   return {ok: ped};
 }
@@ -254,13 +252,13 @@ function editarPedido(p, id, dados, autor) {
   }
   for (const v of antigas.values()) mud.push(['Peça retirada', v.pn || v.nome, '']);
   ped.pecas = novas;
-  if (mud.length) logH(p, autor, 'pedido', `Pedido ${ped.ipo || 'sem IPO'} editado: ` + mud.map(m => m[0]).join(', '), {alvo: {pedido: ped.id}, detalhes: mud.map(m => ({o: m[0], antes: m[1], depois: m[2]}))});
+  if (mud.length) logH(p, autor, 'pedido', `IPO ${ped.ipo || 'sem IPO'} editada: ` + mud.map(m => m[0]).join(', '), {alvo: {pedido: ped.id}, detalhes: mud.map(m => ({o: m[0], antes: m[1], depois: m[2]}))});
   return {ok: ped};
 }
 function apagarPedido(p, id, autor) {
   const i = p.pedidos.findIndex(x => x.id === id); if (i < 0) return {erro: 'Pedido não encontrado.'};
   const ped = p.pedidos[i]; p.pedidos.splice(i, 1);
-  logH(p, autor, 'pedido', `Pedido apagado: ${ped.ipo || 'sem IPO'} (${ped.pecas.length} peça${ped.pecas.length === 1 ? '' : 's'})`);
+  logH(p, autor, 'pedido', `IPO apagada: ${ped.ipo || 'sem IPO'} · ${ped.pecas.map(x => x.pn || x.nome).join(', ')}`);
   return {ok: true};
 }
 // dados para o formulário a partir de um pedido existente (editar ou duplicar)
@@ -365,8 +363,7 @@ function aplicarEntrada(p, e, recebidoEm) {
   if (!tarefa) return {erro: 'Tarefa não encontrada no plano.', motivo: 'nao_encontrada'};
   const eq = equipaDe(p, tarefa.equipa), det = [];
   if (!tarefa.ops.includes(e.pessoa.id)) {
-    if (tarefa.ops.length < (eq ? eq.maxOps : 99)) { tarefa.ops.push(e.pessoa.id); det.push({o: 'Operador', antes: '', depois: e.pessoa.nome}); }
-    else avisos.push(`${e.pessoa.nome} registou mas a ${eq ? eq.nome : 'equipa'} já tinha o máximo de operadores`);
+    tarefa.ops.push(e.pessoa.id); det.push({o: 'Operador', antes: '', depois: e.pessoa.nome});
   }
   if (e.qtd) { const antes = tarefa.feito; tarefa.feito = Math.max(0, tarefa.feito + Number(e.qtd)); det.push({o: 'Feito', antes: String(antes), depois: String(tarefa.feito)}); }
   if (e.tempo) { const antes = tarefa.tempo; tarefa.tempo = Math.max(0, tarefa.tempo + Number(e.tempo)); det.push({o: 'Tempo', antes: fmtTempo(antes), depois: fmtTempo(tarefa.tempo)}); }

@@ -196,3 +196,11 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13.5px}
 .who{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
 .who button{padding:14px 10px;border-radius:14px;background:var(--sf);border:1px solid var(--ln);font-weight:650;--tap:.96}
 .who button small{display:block;color:var(--mu);font-weight:500;font-size:12px}
+.line-top.c5{grid-template-columns:minmax(110px,1fr) minmax(120px,1.1fr) minmax(140px,2fr) 80px auto}
+@media (max-width:640px){.line-top.c5{grid-template-columns:1fr 1fr}}
+/* "Quem fez o quê": linha própria, fácil de tocar no telemóvel */
+.regs{margin-top:12px;border-top:1px solid var(--ln)}
+.regs summary{list-style:none;display:flex;align-items:center;min-height:44px;cursor:pointer;color:var(--mu);font-size:14px;font-weight:600}
+.regs summary::-webkit-details-marker{display:none}
+.regs summary::after{content:"";margin:0 6px 0 auto;width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .15s var(--ease)}
+.regs[open] summary::after{transform:rotate(45deg)}

@@ -31,8 +31,8 @@ const tituloPeca = pc => pc.nome || pc.pn || 'Peça';
 function vPedido() {
   const p = planoAtual(), ped = pedidoDe(p, UI.pedido), chefe = DB.modo === 'chefe';
   const voltar = chefe ? 'pedidos' : (UI.de || 'plano');
-  const back = btn('back', [svg(ICON.back, 16), chefe ? 'Pedidos' : voltar === 'meu' ? 'O meu trabalho' : 'Plano'], () => go(voltar));
-  if (!ped) return [back, h('div', {class: 'empty'}, 'Este pedido já não existe no plano.')];
+  const back = btn('back', [svg(ICON.back, 16), chefe ? 'IPOs' : voltar === 'meu' ? 'O meu trabalho' : 'Plano'], () => go(voltar));
+  if (!ped) return [back, h('div', {class: 'empty'}, 'Esta IPO já não existe no plano.')];
   const me = eu(), vistas = new Set(DB.vistas || []), pessoa = chefe ? null : pessoaAtual();
   setTimeout(() => marcarVistas(ped.notas.map(n => n.id)), 400);
   const prog = progressoPedido(ped), est = estadoPedido(ped);
@@ -41,8 +41,8 @@ function vPedido() {
     btn('btn g sm', [svg(ICON.edit, 16), 'Editar'], () => abrirForm(ped.id)),
     btn('btn g sm', [svg(ICON.copy, 16), 'Duplicar'], () => abrirForm(ped.id, true)),
     btn('btn red sm', [svg(ICON.trash, 16), 'Apagar'], async () => {
-      if (!await ask({title: `Apagar ${ped.ipo || 'este pedido'}?`, text: `${ped.pecas.length} peça(s) e todo o trabalho registado nelas deixam de aparecer no plano. Fica registado no histórico.`, ok: 'Apagar', danger: true})) return;
-      if (mudar(pl => apagarPedido(pl, ped.id, eu()), 'Pedido apagado.')) go('pedidos');
+      if (!await ask({title: `Apagar ${ped.ipo || 'este pedido'}?`, text: 'A IPO e todo o trabalho registado nela deixam de aparecer no plano. Fica registado no histórico.', ok: 'Apagar', danger: true})) return;
+      if (mudar(pl => apagarPedido(pl, ped.id, eu()), 'IPO apagada.')) go('pedidos');
     })) : null;
   const notasEl = h('div', {class: 'stack'}, ped.notas.length ? ped.notas.map(n => {
     const pc = n.peca && ped.pecas.find(x => x.id === n.peca);
@@ -58,7 +58,7 @@ function vPedido() {
         h('div', {style: 'margin:8px 0 10px'}, barra(prog.pct, est)),
         camposPed.length ? h('div', {class: 'stack small'}, camposPed.map(([k, v]) => h('div', {class: 'row'}, h('span', {class: 'muted'}, k), h('span', {class: 'spacer'}), h('b', null, v)))) : h('div', {class: 'muted small'}, `${ped.pecas.length} peça(s)`)),
       h('div', {class: 'card'}, h('div', {class: 'row', style: 'margin-bottom:8px'}, h('b', null, 'Notas'), h('span', {class: 'spacer'}), btn('btn g sm', [svg(ICON.note, 16), 'Escrever nota'], () => escreverNota(ped))), notasEl)),
-    h('div', {class: 'sec'}, `Peças (${ped.pecas.length})`),
+    ped.pecas.length > 1 ? h('div', {class: 'sec'}, `Peças (${ped.pecas.length})`) : h('div', {class: 'sec'}, 'Equipas'),
     h('div', {class: 'stack'}, ped.pecas.map(pc => cartaoPeca(p, ped, pc, chefe, pessoa)))];
 }
 function cartaoPeca(p, ped, pc, chefe, pessoa) {
@@ -74,8 +74,8 @@ function cartaoPeca(p, ped, pc, chefe, pessoa) {
 function linhaTarefa(p, ped, pc, t, chefe, pessoa) {
   const eq = equipaDe(p, t.equipa), minha = pessoa && podeRegistar(p, pessoa.id, t), pct = t.qty ? 100 * t.feito / t.qty : 0;
   const cron = DB.timers && DB.timers[t.id];
-  const regs = t.regs.length ? h('details', {class: 'small'}, h('summary', {class: 'muted', style: 'cursor:pointer'}, `Quem fez o quê (${t.regs.length})`),
-    h('div', {class: 'tl', style: 'margin-top:6px'}, [...t.regs].reverse().map(r => h('div', null, h('b', null, r.pessoaNome), ` · ${quando(r.ts)}`,
+  const regs = t.regs.length ? h('details', {class: 'regs'}, h('summary', null, `Quem fez o quê (${t.regs.length})`),
+    h('div', {class: 'tl', style: 'padding:0 0 10px'}, [...t.regs].reverse().map(r => h('div', null, h('b', null, r.pessoaNome), ` · ${quando(r.ts)}`,
       [r.qtd ? ` · ${r.qtd > 0 ? '+' : ''}${r.qtd} un.` : '', r.tempo ? ` · ${fmtTempo(r.tempo)}` : '', r.estado ? ` · ${ESTADO_NOME[r.estado]}` : '', r.nota ? ` · “${r.nota}”` : ''].join(''))))) : null;
   return h('div', {style: `border:1px solid var(--ln);border-radius:12px;padding:10px 12px;${minha ? 'background:color-mix(in srgb,var(--ac) 6%,transparent);border-color:color-mix(in srgb,var(--ac) 40%,transparent)' : ''}`},
     h('div', {class: 'row'}, equipaPill(eq), minha ? h('span', {class: 'sub', style: 'color:var(--ac);font-weight:650'}, 'A tua parte') : null,
@@ -90,9 +90,9 @@ function linhaTarefa(p, ped, pc, t, chefe, pessoa) {
 }
 async function escreverNota(ped) {
   const opts = [{label: 'O pedido inteiro', value: ''}, ...ped.pecas.map(pc => ({label: tituloPeca(pc), sub: pc.pn, value: pc.id}))];
-  const alvo = ped.pecas.length ? await choose('Nota sobre…', 'Todos podem ver as notas.', opts) : '';
+  const alvo = ped.pecas.length > 1 ? await choose('Nota sobre…', 'Todos podem ver as notas.', opts) : '';
   if (alvo === undefined) return;
-  const texto = await askText({title: 'Escrever nota', sub: alvo ? tituloPeca(ped.pecas.find(x => x.id === alvo)) : `${ped.ipo || 'Pedido'} (inteiro)`, area: true, placeholder: 'Ex.: falta resina', ok: 'Guardar nota'});
+  const texto = await askText({title: 'Escrever nota', sub: alvo ? tituloPeca(ped.pecas.find(x => x.id === alvo)) : `${ped.ipo || 'Sem IPO'}`, area: true, placeholder: 'Ex.: falta resina', ok: 'Guardar nota'});
   if (!texto || !texto.trim()) return;
   if (DB.modo === 'chefe') { mudar(pl => addNota(pl, {pedido: ped.id, peca: alvo || null, texto}, eu()), 'Nota guardada. Vai no próximo "Enviar plano".'); return; }
   const pessoa = pessoaAtual();
@@ -118,11 +118,11 @@ function registar(pedidoId, pecaId, tarefaId) {
   const desenharCron = () => {
     const c = cron();
     const horas = c ? (Date.now() - Date.parse(c)) / 3600000 : 0;
-    cronBox.replaceChildren(h('div', {class: 'timer'}, svg(ICON.history, 20), c ? h('b', {'data-cron': c}, cronTexto(c)) : h('b', {class: 'muted', style: 'font-size:15px;font-weight:600'}, 'Cronómetro parado'),
+    cronBox.replaceChildren(...[h('div', {class: 'timer'}, svg(ICON.history, 20), c ? h('b', {'data-cron': c}, cronTexto(c)) : h('b', {class: 'muted', style: 'font-size:15px;font-weight:600'}, 'Cronómetro parado'),
       c ? btn('btn sm', [svg(ICON.stop, 14), 'Parar e usar'], () => { somaTempo(minutosDesde(c)); delete DB.timers[tarefa.id]; salvar(); desenharCron(); toast('Tempo do cronómetro passado para o registo.'); })
         : btn('btn g sm', [svg(ICON.play, 14), 'Começar'], () => { DB.timers = DB.timers || {}; DB.timers[tarefa.id] = agora(); salvar(); desenharCron(); render(); toast('Cronómetro a contar. Pode fechar a app: continua a contar.'); })),
       c && horas > 10 ? h('div', {class: 'banner', style: 'margin:8px 0 0'}, `O cronómetro está ligado há ${Math.floor(horas)} horas. Se se esqueceu de o parar, escreva o tempo certo à mão em baixo.`) : null,
-      c ? btn('link small', 'Descartar o cronómetro', () => { delete DB.timers[tarefa.id]; salvar(); desenharCron(); render(); }) : null);
+      c ? btn('link small', 'Descartar o cronómetro', () => { delete DB.timers[tarefa.id]; salvar(); desenharCron(); render(); }) : null].filter(Boolean));
   };
   desenharCron();
   const estBtns = h('div', {class: 'estados'});

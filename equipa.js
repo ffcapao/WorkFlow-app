@@ -19,7 +19,7 @@ function itemTarefa(p, x, me, de) {
   const cron = DB.timers && DB.timers[tarefa.id];
   return h('button', {class: 'it' + (tarefa.estado === 'feito' ? ' dim' : ''), type: 'button', onclick: () => go('pedido', {pedido: pedido.id, foco: peca.id, de})},
     h('div', {class: 'tx'}, h('b', null, tituloPeca(peca)),
-      h('small', null, [peca.pn, eq ? eq.nome : '', x.porPegar ? 'por pegar' : ''].filter(Boolean).join(' · ')),
+      h('small', null, [pedido.ipo || 'Sem IPO', peca.pn, eq ? eq.nome : '', x.porPegar ? 'por pegar' : ''].filter(Boolean).join(' · ')),
       h('div', {style: 'margin-top:6px'}, barra(pct, tarefa.estado)),
       cron ? h('small', {style: 'color:var(--ac)'}, '⏱ ', h('span', {'data-cron': cron}, cronTexto(cron))) : null),
     h('div', {class: 'rt'}, estadoTag(tarefa.estado, true), h('b', {class: 'nw', style: 'font-size:14px'}, `${fmt(tarefa.feito)}/${fmt(tarefa.qty)}`), hoje ? h('small', null, `hoje +${hoje}`) : null),
@@ -31,7 +31,7 @@ function vMeu() {
   const f = UI.meuFiltro;
   const lista = todas.filter(x => f === 'feitas' ? x.tarefa.estado === 'feito' : f === 'todas' ? true : x.tarefa.estado !== 'feito');
   const grupos = new Map();
-  for (const x of lista) { if (!grupos.has(x.pedido.id)) grupos.set(x.pedido.id, []); grupos.get(x.pedido.id).push(x); }
+  for (const x of lista) { const c = celulaDeEq(p, x.pedido) || 'Sem célula'; if (!grupos.has(c)) grupos.set(c, []); grupos.get(c).push(x); }
   const ordenar = arr => arr.sort((a, b) => (a.tarefa.estado === 'feito') - (b.tarefa.estado === 'feito') || (a.porPegar - b.porPegar));
   const minhas = todas.filter(x => !x.porPegar && x.tarefa.estado !== 'feito').length, pegar = todas.filter(x => x.porPegar && x.tarefa.estado !== 'feito').length;
   const hojeISO10 = new Date().toISOString().slice(0, 10);
@@ -47,12 +47,13 @@ function vMeu() {
     novas.length ? h('button', {class: 'banner', type: 'button', style: 'width:100%;text-align:left', onclick: () => { const {ped, n} = novas[0]; go('pedido', {pedido: ped.id, foco: n.peca, de: 'meu'}); }},
       svg(ICON.note, 18), h('span', {class: 'spacer'}, `${novas.length} nota(s) nova(s): “${novas[0].n.texto.slice(0, 60)}”`)) : null,
     h('div', {class: 'chips', style: 'margin-bottom:6px'}, [['fazer', 'Por fazer'], ['feitas', 'Concluídas'], ['todas', 'Tudo']].map(([k, l]) => btn('chip' + (f === k ? ' on' : ''), l, () => { UI.meuFiltro = k; render(); }))),
-    grupos.size ? [...grupos.values()].map(xs => {
-      const ped = xs[0].pedido, prog = progressoPedido(ped);
-      return [h('div', {class: 'grp-h'}, h('b', null, ped.ipo || 'Sem IPO'), h('span', {class: 'sub'}, celulaDeEq(p, ped)), h('span', {class: 'spacer'}), barra(prog.pct, estadoPedido(ped)), h('span', {class: 'sub'}, `${prog.pct}%`)),
+    grupos.size ? [...grupos.entries()].map(([cel, xs]) => {
+      const feitas = xs.filter(x => x.tarefa.estado === 'feito').length, pct = Math.round(100 * feitas / xs.length);
+      return [h('div', {class: 'grp-h'}, h('b', null, cel), h('span', {class: 'sub'}, `${xs.length} IPO(s)`), h('span', {class: 'spacer'}), barra(pct, pct === 100 ? 'feito' : ''), h('span', {class: 'sub'}, `${feitas}/${xs.length}`)),
         h('div', {class: 'stack'}, ordenar(xs).map(x => itemTarefa(p, x, me, 'meu')))];
     }) : h('div', {class: 'empty'}, f === 'feitas' ? 'Ainda não concluíste nenhuma peça.' : 'Não tens trabalho por fazer. Vê o Plano para ver tudo.')];
 }
+function agruparCelula(p, peds) { const g = new Map(); for (const ped of peds) { const c = celulaDeEq(p, ped) || 'Sem célula'; if (!g.has(c)) g.set(c, []); g.get(c).push(ped); } return g; }
 function celulaDeEq(p, ped) { const c = campoDe(p, 'celula'); return c && !c.arquivado ? textoCampo(p, 'celula', ped.campos.celula) : ''; }
 function vPlano() {
   const p = planoAtual(), f = UI.planoFiltro, me = pessoaAtual();
@@ -66,17 +67,17 @@ function vPlano() {
     h('div', {class: 'chips', style: 'margin-bottom:12px'}, btn('chip' + (!f.equipa ? ' on' : ''), 'Todas', () => { f.equipa = ''; render(); }),
       p.equipas.filter(e => !e.arquivada).map(e => btn('chip' + (f.equipa === e.id ? ' on' : ''), [h('span', {class: 'dot', style: `--c:${e.cor}`}), e.nome], () => { f.equipa = e.id; render(); })),
       btn('chip' + (f.abertas ? ' on' : ''), 'Só abertas', () => { f.abertas = !f.abertas; render(); })),
-    peds.length ? h('div', {class: 'stack'}, peds.map(ped => {
+    peds.length ? [...agruparCelula(p, peds)].map(([cel, ps]) => [h('div', {class: 'grp-h'}, h('b', null, cel), h('span', {class: 'sub'}, `${ps.length} IPO(s)`)), h('div', {class: 'stack'}, ps.map(ped => {
       const prog = progressoPedido(ped), est = estadoPedido(ped);
       const minha = ped.pecas.some(pc => pc.tarefas.some(t => podeRegistar(p, me.id, t)));
       const eqs = [...new Set(ped.pecas.flatMap(pc => pc.tarefas.map(t => t.equipa)))];
       return h('button', {class: 'it', type: 'button', onclick: () => go('pedido', {pedido: ped.id, de: 'plano'})},
         h('div', {class: 'tx'}, h('b', null, ped.ipo || 'Sem IPO', minha ? h('span', {class: 'sub', style: 'color:var(--ac);margin-left:8px;font-weight:650'}, '· a tua equipa') : null),
-          h('small', null, [celulaDeEq(p, ped), `${ped.pecas.length} peça(s)`, ped.notas.length ? `${ped.notas.length} nota(s)` : ''].filter(Boolean).join(' · ')),
+          h('small', null, [ped.pecas.map(pc => tituloPeca(pc)).join(', '), ped.pecas.map(pc => pc.pn).join(', '), `QTY ${fmt(ped.pecas.reduce((a, pc) => a + pc.qty, 0))}`, ped.notas.length ? `${ped.notas.length} nota(s)` : ''].filter(Boolean).join(' · ')),
           h('div', {class: 'chips', style: 'margin-top:6px;gap:4px'}, eqs.map(id => equipaPill(equipaDe(p, id)))),
           h('div', {style: 'margin-top:8px'}, barra(prog.pct, est))),
         h('div', {class: 'rt'}, estadoTag(est, true), h('small', null, `${prog.pct}%`)));
-    })) : h('div', {class: 'empty'}, 'Nenhuma IPO com estes filtros.')];
+    }))]) : h('div', {class: 'empty'}, 'Nenhuma IPO com estes filtros.')];
 }
 function enviarMeuTrabalho() {
   const me = pessoaAtual(), pend = porEnviar();

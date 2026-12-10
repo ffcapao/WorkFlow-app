@@ -27,7 +27,7 @@ function navChefe() {
   const novas = notasNovas().length, por = 0; void por;
   return [
     {v: 'painel', l: 'Painel', i: ICON.chart, b: novas},
-    {v: 'pedidos', l: 'Pedidos', i: ICON.list},
+    {v: 'pedidos', l: 'IPOs', i: ICON.list},
     {v: 'equipas', l: 'Equipas', i: ICON.team},
     {v: 'campos', l: 'Campos do pedido', i: ICON.sliders, curto: 'Campos'},
     {v: 'historico', l: 'Histórico', i: ICON.history},
